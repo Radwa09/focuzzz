@@ -2,30 +2,34 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { User } from '@supabase/supabase-js';
-import { ALL_LESSONS, INITIAL_COMMUNITY_COURSES, extractYouTubeId } from '@/data/courses';
+import { ALL_LESSONS, extractYouTubeId } from '@/data/courses';
 import { TXT } from '@/data/i18n';
 import {
-  AVATAR_PRESETS,
-  DEFAULT_TASKS,
-  INITIAL_CHAT,
-  INITIAL_FRIENDS,
-  INITIAL_MEMBERS,
-  MY_FRIEND_CODE,
-} from '@/data/rooms';
-import {
+  DEFAULT_DAILY_GOAL_MINUTES,
   FocusSessionRecord,
-  MAX_ROOM_MEMBERS,
   RoomPresencePayload,
+  addFriendByHandle,
   computeFocusStats,
+  createStudyRoom,
+  deleteTaskItem,
   extractInviteCode,
-  loadFocusSessions,
-  loadPublicCoursesFromCloud,
-  publishCourseToCloud,
-  recordFocusSession,
-  sendFriendRequestCloud,
+  loadCommunityCourses,
+  loadPathlyTrackAndSkills,
+  loadRealFriends,
+  loadRoomMessages180d,
+  loadStudySessions,
+  loadTasks,
+  loadUserProfile,
+  loadUserStudyRooms,
+  persistRoomMessage,
+  presenceToRoomMembers,
+  recordStudySession,
+  resolveInviteRoom,
+  saveCommunityCourses,
+  saveTaskItem,
   signOutUser,
   subscribeToStudyRoom,
-  syncTasksToCloud,
+  updateUserAvatar,
 } from '@/lib/focuzzzBackend';
 import { loadStore, saveStore } from '@/lib/storage';
 import { PATHLY_APP_ORIGIN, getSupabaseClient } from '@/lib/supabase';
@@ -35,11 +39,13 @@ import {
   CommunityCourse,
   FriendItem,
   LangKey,
+  LiveSkill,
+  LiveTrack,
   MoodKey,
   PrivacySettings,
   RoomMember,
   SessionReceipt,
-  SkillNode,
+  StudyRoom,
   TabKey,
   TaskItem,
   ThemeKey,
@@ -57,11 +63,13 @@ import { TasksTab } from './TasksTab';
 import { MiniPlayerLesson } from './YouTubeMiniPlayer';
 
 export function FocuzzzApp() {
-  // Auth & Pathly User State
+  // Real Pathly Auth & User Profile (Zero Mock Users)
   const [auth, setAuth] = useState<AuthMode>('login');
   const [supaUser, setSupaUser] = useState<User | null>(null);
   const [userName, setUserName] = useState('');
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [avatarIdx, setAvatarIdx] = useState(0);
+  const [dailyGoalMin, setDailyGoalMin] = useState(DEFAULT_DAILY_GOAL_MINUTES);
   const [authGateOpen, setAuthGateOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState<null | 'lounge' | 'friends' | 'upload'>(null);
   const [pendingInvite, setPendingInvite] = useState<string | null>(null);
@@ -79,25 +87,25 @@ export function FocuzzzApp() {
   const [mood, setMood] = useState<MoodKey>('cafe');
   const [lofi, setLofi] = useState(true);
 
-  // Real Focus History (for Streak & 4h Goal Ring)
+  // 100% Real Data State (Zero Hardcoded Dummy Arrays)
   const [sessions, setSessions] = useState<FocusSessionRecord[]>([]);
+  const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const [courses, setCourses] = useState<CommunityCourse[]>([]);
+  const [liveTrack, setLiveTrack] = useState<LiveTrack | null>(null);
+  const [liveSkills, setLiveSkills] = useState<LiveSkill[]>([]);
 
-  // Tasks & Courses
-  const [tasks, setTasks] = useState<TaskItem[]>(DEFAULT_TASKS);
-  const [courses, setCourses] = useState<CommunityCourse[]>(INITIAL_COMMUNITY_COURSES);
-  const [activeTaskId, setActiveTaskId] = useState<number | null>(null);
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [activeSkill, setActiveSkill] = useState<string | null>(null);
   const [miniPlayer, setMiniPlayer] = useState<MiniPlayerLesson | null>(null);
 
-  // Lounge & Realtime Social
-  const [roomKey, setRoomKey] = useState('data-eng-late-nights');
-  const [roomName, setRoomName] = useState(TXT.ar.roomName);
+  // Real Study Rooms, Presence Members, Chat (180d) & Friends
+  const [rooms, setRooms] = useState<StudyRoom[]>([]);
+  const [activeRoom, setActiveRoom] = useState<StudyRoom | null>(null);
   const [loungeSeg, setLoungeSeg] = useState<'members' | 'prod' | 'chat'>('members');
   const [hideAllRanks, setHideAllRanks] = useState(false);
-  const [members, setMembers] = useState<RoomMember[]>(INITIAL_MEMBERS);
   const [livePeers, setLivePeers] = useState<RoomPresencePayload[]>([]);
-  const [chatMsgs, setChatMsgs] = useState<ChatMessage[]>(INITIAL_CHAT);
-  const [friends, setFriends] = useState<FriendItem[]>(INITIAL_FRIENDS);
+  const [chatMsgs, setChatMsgs] = useState<ChatMessage[]>([]);
+  const [friends, setFriends] = useState<FriendItem[]>([]);
   const [privacy, setPrivacy] = useState<PrivacySettings>({
     broadcastLive: true,
     hideRank: false,
@@ -110,7 +118,7 @@ export function FocuzzzApp() {
   const [uploadCourseOpen, setUploadCourseOpen] = useState(false);
   const [friendsModalOpen, setFriendsModalOpen] = useState(false);
   const [roomsModalOpen, setRoomsModalOpen] = useState(false);
-  const [openSkill, setOpenSkill] = useState<SkillNode | null>(null);
+  const [openSkill, setOpenSkill] = useState<LiveSkill | null>(null);
   const [receipt, setReceipt] = useState<SessionReceipt | null>(null);
   const [topBanner, setTopBanner] = useState<TopBannerAlert | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -123,9 +131,7 @@ export function FocuzzzApp() {
 
   const isGuest = !supaUser;
   const L = TXT[lang];
-  const myLook = AVATAR_PRESETS[avatarIdx] || AVATAR_PRESETS[0];
-
-  const focusStats = useMemo(() => computeFocusStats(sessions), [sessions]);
+  const focusStats = useMemo(() => computeFocusStats(sessions, dailyGoalMin), [sessions, dailyGoalMin]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -143,52 +149,76 @@ export function FocuzzzApp() {
     }
   };
 
-  // 1. Hydrate local state, parse ?invite=..., and subscribe to Supabase Auth
+  const hydrateUserData = async (u: User | null) => {
+    if (!u) {
+      setUserName(loadStore<string>('guest_name', ''));
+      setPhotoUrl(loadStore<string | null>('guest_photo', null));
+      setAvatarIdx(loadStore<number>('guest_av', 0));
+      setDailyGoalMin(DEFAULT_DAILY_GOAL_MINUTES);
+      setSessions(await loadStudySessions(null));
+      setTasks(await loadTasks(null));
+      setCourses(loadCommunityCourses(null));
+      setRooms([]);
+      setActiveRoom(null);
+      setFriends([]);
+      setChatMsgs([]);
+      const { track, skills } = await loadPathlyTrackAndSkills(null);
+      setLiveTrack(track);
+      setLiveSkills(skills);
+      return;
+    }
+
+    const [profile, sess, userTasks, userRooms, userFriends, pathlyData] = await Promise.all([
+      loadUserProfile(u),
+      loadStudySessions(u),
+      loadTasks(u),
+      loadUserStudyRooms(u),
+      loadRealFriends(u),
+      loadPathlyTrackAndSkills(u),
+    ]);
+
+    setUserName(profile.displayName);
+    setPhotoUrl(profile.avatarUrl || null);
+    setAvatarIdx(profile.avatarIdx);
+    setDailyGoalMin(profile.dailyGoalMinutes);
+    setSessions(sess);
+    setTasks(userTasks);
+    setCourses(loadCommunityCourses(u));
+    setRooms(userRooms);
+    if (userRooms.length > 0 && !activeRoom) setActiveRoom(userRooms[0]);
+    setFriends(userFriends);
+    setLiveTrack(pathlyData.track);
+    setLiveSkills(pathlyData.skills);
+  };
+
+  // 1. Hydrate theme/lang, parse ?invite=..., and subscribe to Supabase Auth
   useEffect(() => {
     setTheme(loadStore<ThemeKey>('theme', 'obsidian'));
     setLang(loadStore<LangKey>('lang', 'ar'));
-    setUserName(loadStore<string>('name', ''));
-    setAvatarIdx(loadStore<number>('av', 0));
-    setTasks(loadStore<TaskItem[]>('tasks', DEFAULT_TASKS));
-    const localCourses = loadStore<CommunityCourse[]>('courses', INITIAL_COMMUNITY_COURSES);
-    setCourses(localCourses);
-    loadPublicCoursesFromCloud(localCourses).then(setCourses);
 
-    // Check URL for ?invite=...
     if (typeof window !== 'undefined') {
       const code = extractInviteCode(window.location.search);
-      if (code) {
-        setPendingInvite(code);
-      }
+      if (code) setPendingInvite(code);
     }
 
     const sb = getSupabaseClient();
     if (!sb) {
-      loadFocusSessions(null).then(setSessions);
+      hydrateUserData(null);
       return;
     }
 
     sb.auth.getSession().then(({ data }) => {
       const u = data.session?.user ?? null;
       setSupaUser(u);
-      if (u) {
-        const metaName = (u.user_metadata?.full_name as string) || u.email?.split('@')[0] || '';
-        if (metaName) setUserName(metaName);
-        if (typeof u.user_metadata?.avatar_idx === 'number') setAvatarIdx(u.user_metadata.avatar_idx);
-        setAuth('app');
-      }
-      loadFocusSessions(u).then(setSessions);
+      if (u) setAuth('app');
+      hydrateUserData(u);
     });
 
     const { data: sub } = sb.auth.onAuthStateChange((_event, session) => {
       const u = session?.user ?? null;
       setSupaUser(u);
-      if (u) {
-        const metaName = (u.user_metadata?.full_name as string) || u.email?.split('@')[0] || '';
-        if (metaName) setUserName(metaName);
-        setAuth('app');
-        loadFocusSessions(u).then(setSessions);
-      }
+      if (u) setAuth('app');
+      hydrateUserData(u);
     });
 
     return () => {
@@ -201,11 +231,14 @@ export function FocuzzzApp() {
     if (supaUser && pendingInvite) {
       const code = pendingInvite;
       setPendingInvite(null);
-      setRoomKey(`invite-${code}`);
-      setRoomName(`Room #${code.slice(0, 8)}`);
-      setTab('lounge');
-      setAuth('app');
-      showToast(TXT[lang].inviteJoinedToast.replace('{c}', code.slice(0, 10)));
+      resolveInviteRoom(supaUser, code).then((room) => {
+        if (!room) return;
+        setActiveRoom(room);
+        setRooms((prev) => (prev.some((r) => r.id === room.id) ? prev : [room, ...prev]));
+        setTab('lounge');
+        setAuth('app');
+        showToast(TXT[lang].inviteJoinedToast.replace('{c}', code.slice(0, 10)));
+      });
     }
   }, [supaUser, pendingInvite, lang]);
 
@@ -218,26 +251,29 @@ export function FocuzzzApp() {
     saveStore('lang', lang);
   }, [theme, lang]);
 
-  // 4. Live Supabase Realtime Room Subscription (authenticated users)
+  // 4. Load 180-day room chat & subscribe to Supabase Realtime Presence/Broadcast for activeRoom
   useEffect(() => {
-    if (!supaUser || auth !== 'app') {
+    if (!supaUser || auth !== 'app' || !activeRoom) {
       realtimeRef.current?.unsubscribe();
       realtimeRef.current = null;
       setLivePeers([]);
       return;
     }
 
+    loadRoomMessages180d(activeRoom.id).then(setChatMsgs);
+
     const myName = userName || supaUser.email?.split('@')[0] || TXT[lang].you;
     const sub = subscribeToStudyRoom(
-      roomKey,
+      activeRoom.id,
       {
         userId: supaUser.id,
         name: myName,
+        avatarUrl: photoUrl,
         avatarIdx,
         status: run && privacy.broadcastLive ? 'studying' : 'break',
         elapsedSec: elapsed,
         hideRank: privacy.hideRank,
-        taskTitle: activeTaskId ? tasks.find((t) => t.id === activeTaskId)?.title[lang] || '' : '',
+        taskTitle: activeTaskId ? tasks.find((t) => t.id === activeTaskId)?.title || '' : '',
         joinedAt: Date.now(),
       },
       {
@@ -253,9 +289,7 @@ export function FocuzzzApp() {
             showToast(`✦ ${fromName} → ${toName}`);
           }
         },
-        onCapacityExceeded: () => {
-          showToast(TXT[lang].roomFullToast);
-        },
+        onCapacityExceeded: () => showToast(TXT[lang].roomFullToast),
       }
     );
 
@@ -264,50 +298,37 @@ export function FocuzzzApp() {
       sub.unsubscribe();
       realtimeRef.current = null;
     };
-  }, [supaUser, auth, roomKey]);
+  }, [supaUser, auth, activeRoom?.id]);
 
-  // Update Realtime presence when desk-lamp status, hideRank, or active task changes
+  // Update Realtime presence when desk-lamp status, photo, hideRank, or active task changes
   useEffect(() => {
     realtimeRef.current?.updatePresence({
+      avatarUrl: photoUrl,
+      avatarIdx,
       status: run && privacy.broadcastLive ? 'studying' : 'break',
       elapsedSec: elapsed,
       hideRank: privacy.hideRank,
-      taskTitle: activeTaskId ? tasks.find((t) => t.id === activeTaskId)?.title[lang] || '' : '',
+      taskTitle: activeTaskId ? tasks.find((t) => t.id === activeTaskId)?.title || '' : '',
     });
-  }, [run, privacy.broadcastLive, privacy.hideRank, activeTaskId, lang]);
+  }, [run, privacy.broadcastLive, privacy.hideRank, activeTaskId, photoUrl, avatarIdx]);
 
-  // 5. Live 1-second tick engine
+  // 5. Live 1-second timer tick
   useEffect(() => {
     if (auth !== 'app') return;
     const id = setInterval(() => {
       if (run) {
-        if (mode === 'up') {
-          setElapsed((e) => e + 1);
-        } else {
-          setRem((r) => (r > 0 ? r - 1 : 0));
-        }
+        if (mode === 'up') setElapsed((e) => e + 1);
+        else setRem((r) => (r > 0 ? r - 1 : 0));
       }
-      setMembers((prev) => prev.map((m) => (m.active ? { ...m, sec: m.sec + 1 } : m)));
-      setFriends((prev) => prev.map((f) => (f.status === 'studying' ? { ...f, sec: f.sec + 1 } : f)));
+      setLivePeers((prev) => prev.map((p) => (p.status === 'studying' ? { ...p, elapsedSec: p.elapsedSec + 1 } : p)));
     }, 1000);
     return () => clearInterval(id);
   }, [auth, run, mode]);
 
-  // Merge live Supabase Realtime peers into the Lounge board (up to 50 members)
-  const mergedMembers: RoomMember[] = useMemo(() => {
-    const realtimeMapped: RoomMember[] = livePeers.map((p) => ({
-      id: `rt-${p.userId}`,
-      name: { ar: p.name, en: p.name },
-      sec: p.elapsedSec,
-      active: p.status === 'studying',
-      mood: p.status === 'studying' ? 'focus' : 'break',
-      me: supaUser?.id === p.userId,
-      look: AVATAR_PRESETS[p.avatarIdx] || AVATAR_PRESETS[0],
-      task: { ar: p.taskTitle || 'جلسة تركيز', en: p.taskTitle || 'Focus session' },
-    }));
-    const baseWithoutMe = realtimeMapped.some((m) => m.me) ? members.filter((m) => !m.me) : members;
-    return [...realtimeMapped, ...baseWithoutMe].slice(0, MAX_ROOM_MEMBERS);
-  }, [livePeers, members, supaUser]);
+  const roomMembers: RoomMember[] = useMemo(
+    () => presenceToRoomMembers(livePeers, supaUser?.id || null),
+    [livePeers, supaUser]
+  );
 
   const activeTask = activeTaskId ? tasks.find((t) => t.id === activeTaskId) || null : null;
 
@@ -333,7 +354,6 @@ export function FocuzzzApp() {
     return null;
   };
 
-  /** Auth Gate helper: guests get the friendly Sleeping Cat Pathly prompt */
   const requireAuth = (action: 'lounge' | 'friends' | 'upload', onAllowed: () => void) => {
     if (isGuest) {
       setPendingAction(action);
@@ -361,15 +381,15 @@ export function FocuzzzApp() {
 
   const handleFinishTask = async () => {
     const loggedMin = Math.max(1, Math.round(elapsed / 60));
-    const title = activeTask ? activeTask.title[lang] : activeSkill || L.countUp;
+    const title = activeTask ? activeTask.title : activeSkill || L.countUp;
     if (activeTask) {
-      const nextTasks = tasks.map((t) => (t.id === activeTask.id ? { ...t, done: true } : t));
+      const updatedTask = { ...activeTask, done: true };
+      const nextTasks = tasks.map((t) => (t.id === activeTask.id ? updatedTask : t));
       setTasks(nextTasks);
-      syncTasksToCloud(supaUser, nextTasks);
+      saveTaskItem(supaUser, updatedTask, nextTasks);
     }
 
-    // Persist completed focus session to Supabase + localStorage for real Streak & Daily Goal Ring
-    const updatedSessions = await recordFocusSession(supaUser, {
+    const updatedSessions = await recordStudySession(supaUser, {
       id: 'sess-' + Date.now(),
       title,
       durationMin: loggedMin,
@@ -377,6 +397,7 @@ export function FocuzzzApp() {
       completedAt: new Date().toISOString(),
     });
     setSessions(updatedSessions);
+    const nextStats = computeFocusStats(updatedSessions, dailyGoalMin);
 
     const now = new Date();
     const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
@@ -385,7 +406,7 @@ export function FocuzzzApp() {
     setElapsed(0);
     setActiveTaskId(null);
     setActiveSkill(null);
-    setReceipt({ title, min: loggedMin, time, shared: false });
+    setReceipt({ title, min: loggedMin, streak: nextStats.streakDays, time, shared: false });
     showBanner({
       type: 'task',
       text: L.taskBannerText.replace('{t}', title).replace('{m}', String(loggedMin)),
@@ -397,12 +418,18 @@ export function FocuzzzApp() {
     requireAuth('lounge', () => {
       const newMsg: ChatMessage = {
         id: 'c-' + Date.now(),
-        memberIdx: 4,
+        userId: supaUser?.id,
+        senderName: userName || L.you,
+        senderAvatarUrl: photoUrl,
+        senderAvatarIdx: avatarIdx,
         time: receipt.time,
-        ticket: { title: receipt.title, min: receipt.min },
+        ticket: { title: receipt.title, min: receipt.min, streak: receipt.streak },
       };
       setChatMsgs((prev) => [...prev, newMsg]);
-      realtimeRef.current?.broadcastChat({ ...newMsg, senderName: userName || L.you });
+      realtimeRef.current?.broadcastChat(newMsg);
+      if (supaUser && activeRoom) {
+        persistRoomMessage(supaUser, activeRoom.id, `🎟️ ${receipt.title} (${receipt.min}m)`);
+      }
       setReceipt(null);
       setTab('lounge');
       setLoungeSeg('chat');
@@ -410,31 +437,29 @@ export function FocuzzzApp() {
     });
   };
 
-  const handleJoinRoomOrInvite = (rawInput: string) => {
-    const code = extractInviteCode(rawInput);
-    if (!code) return;
-    setRoomKey(code.toLowerCase());
-    setRoomName(rawInput.includes('http') || code.length > 14 ? `Room #${code.slice(0, 8)}` : rawInput);
-    setRoomsModalOpen(false);
-    setTab('lounge');
-    showToast(L.inviteJoinedToast.replace('{c}', code.slice(0, 12)));
-  };
-
   const handleAuthSuccess = (user: User, name?: string) => {
     setSupaUser(user);
-    const resolved = name || (user.user_metadata?.full_name as string) || user.email?.split('@')[0] || '';
-    if (resolved) {
-      setUserName(resolved);
-      saveStore('name', resolved);
-    }
+    if (name) setUserName(name);
     setAuth('app');
     setAuthGateOpen(false);
-    loadFocusSessions(user).then(setSessions);
+    hydrateUserData(user);
 
     if (pendingAction === 'lounge') setTab('lounge');
     else if (pendingAction === 'friends') setFriendsModalOpen(true);
     else if (pendingAction === 'upload') setUploadCourseOpen(true);
     setPendingAction(null);
+  };
+
+  const handleUpdateAvatar = async (url: string | null, idx: number) => {
+    setPhotoUrl(url);
+    setAvatarIdx(idx);
+    if (supaUser) {
+      await updateUserAvatar(supaUser, url, idx);
+    } else {
+      saveStore('guest_photo', url);
+      saveStore('guest_av', idx);
+    }
+    showToast(L.photoSavedToast);
   };
 
   const navItems: Array<{ k: TabKey; label: string; d: string }> = [
@@ -444,6 +469,8 @@ export function FocuzzzApp() {
     { k: 'path', label: L.nav.path, d: 'M5 19l4-6 4 2 6-9' },
     { k: 'pulse', label: L.nav.pulse, d: 'M3 12h4l2.5-6 4 12 3-8 1.5 2H21' },
   ];
+
+  const myFriendCode = supaUser ? `@${userName || supaUser.email?.split('@')[0] || supaUser.id.slice(0, 8)}` : '—';
 
   return (
     <div className="pwa-stage">
@@ -467,18 +494,6 @@ export function FocuzzzApp() {
               style={{ borderColor: 'var(--a1)', boxShadow: '0 14px 40px rgba(0,0,0,0.55), 0 0 24px var(--halo)' }}
             >
               <div className="text-xs font-semibold leading-snug flex-1">{topBanner.text}</div>
-              {topBanner.type === 'friend' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTopBanner(null);
-                    requireAuth('lounge', () => setTab('lounge'));
-                  }}
-                  className="primary-btn h-7 px-2.5 rounded-lg text-[10.5px] font-bold shrink-0 cursor-pointer"
-                >
-                  {L.joinRoomBtn}
-                </button>
-              )}
               <button
                 type="button"
                 onClick={() => setTopBanner(null)}
@@ -501,7 +516,7 @@ export function FocuzzzApp() {
               pendingInvite={pendingInvite}
               onPickAvatar={(idx) => {
                 setAvatarIdx(idx);
-                saveStore('av', idx);
+                saveStore('guest_av', idx);
               }}
               onOpenThemeSheet={() => setThemeSheetOpen(true)}
               onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
@@ -524,15 +539,18 @@ export function FocuzzzApp() {
                   stopped={stopped}
                   mood={mood}
                   lofi={lofi}
-                  myLook={myLook}
+                  myPhotoUrl={photoUrl}
+                  myAvatarIdx={avatarIdx}
+                  myName={userName || L.you}
                   goalPercent={focusStats.goalPercent}
                   streakDays={focusStats.streakDays}
                   isGuest={isGuest}
+                  activeRoomName={activeRoom?.name || null}
                   activeTask={activeTask}
                   activeSkill={activeSkill}
                   activeLesson={resolveActiveLesson()}
                   miniPlayer={miniPlayer}
-                  members={mergedMembers}
+                  members={roomMembers}
                   onOpenThemeSheet={() => setThemeSheetOpen(true)}
                   onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
                   onGoTasks={() => setTab('tasks')}
@@ -573,7 +591,11 @@ export function FocuzzzApp() {
                   onSelectMood={setMood}
                   onWarmRoom={() => {
                     requireAuth('lounge', () => {
-                      realtimeRef.current?.broadcastWarmth(userName || L.you, roomName);
+                      if (!activeRoom) {
+                        setTab('lounge');
+                        return;
+                      }
+                      realtimeRef.current?.broadcastWarmth(userName || L.you, activeRoom.name);
                       showToast(L.warmToast);
                     });
                   }}
@@ -585,29 +607,32 @@ export function FocuzzzApp() {
                   lang={lang}
                   tasks={tasks}
                   courses={courses}
+                  skills={liveSkills}
                   activeTaskId={activeTaskId}
                   onToggleDone={(id) => {
                     const target = tasks.find((t) => t.id === id);
-                    const next = tasks.map((t) => (t.id === id ? { ...t, done: !t.done } : t));
+                    if (!target) return;
+                    const updated = { ...target, done: !target.done };
+                    const next = tasks.map((t) => (t.id === id ? updated : t));
                     setTasks(next);
-                    syncTasksToCloud(supaUser, next);
-                    if (target && !target.done) {
+                    saveTaskItem(supaUser, updated, next);
+                    if (!target.done) {
                       showBanner({
                         type: 'task',
-                        text: L.taskBannerText.replace('{t}', target.title[lang]).replace('{m}', String(target.min)),
+                        text: L.taskBannerText.replace('{t}', target.title).replace('{m}', String(target.min)),
                       });
                     }
                   }}
                   onDeleteTask={(id) => {
                     const next = tasks.filter((t) => t.id !== id);
                     setTasks(next);
-                    syncTasksToCloud(supaUser, next);
+                    deleteTaskItem(supaUser, id, next);
                   }}
                   onSaveTask={(item) => {
                     const exists = tasks.some((t) => t.id === item.id);
                     const next = exists ? tasks.map((t) => (t.id === item.id ? item : t)) : [item, ...tasks];
                     setTasks(next);
-                    syncTasksToCloud(supaUser, next);
+                    saveTaskItem(supaUser, item, next);
                   }}
                   onStartTask={handleStartTask}
                   onWatchLesson={handleOpenMiniPlayer}
@@ -617,8 +642,8 @@ export function FocuzzzApp() {
               {tab === 'lounge' && (
                 <LoungeTab
                   lang={lang}
-                  roomName={roomName}
-                  members={mergedMembers}
+                  activeRoom={activeRoom}
+                  members={roomMembers}
                   chatMsgs={chatMsgs}
                   friends={friends}
                   privacy={privacy}
@@ -635,11 +660,23 @@ export function FocuzzzApp() {
                   onSendChat={(text) => {
                     const d = new Date();
                     const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-                    const msg: ChatMessage = { id: 'c-' + Date.now(), memberIdx: 4, time, text };
+                    const msg: ChatMessage = {
+                      id: 'c-' + Date.now(),
+                      userId: supaUser?.id,
+                      senderName: userName || L.you,
+                      senderAvatarUrl: photoUrl,
+                      senderAvatarIdx: avatarIdx,
+                      time,
+                      text,
+                    };
                     setChatMsgs((prev) => [...prev, msg]);
-                    realtimeRef.current?.broadcastChat({ ...msg, senderName: userName || L.you });
+                    realtimeRef.current?.broadcastChat(msg);
+                    if (supaUser && activeRoom) persistRoomMessage(supaUser, activeRoom.id, text);
                   }}
-                  onJoinFriendRoom={(r) => handleJoinRoomOrInvite(r)}
+                  onJoinFriendRoom={(roomId, roomName) => {
+                    setActiveRoom({ id: roomId, name: roomName, memberCount: 1, maxMembers: 50 });
+                    showToast(L.joinOk.replace('{r}', roomName));
+                  }}
                 />
               )}
 
@@ -647,16 +684,18 @@ export function FocuzzzApp() {
                 <CoursesTab
                   lang={lang}
                   communityCourses={courses}
+                  track={liveTrack}
+                  skills={liveSkills}
                   onOpenUpload={() => requireAuth('upload', () => setUploadCourseOpen(true))}
                   onToggleEnroll={(id) => {
                     const next = courses.map((c) => (c.id === id ? { ...c, enrolled: !c.enrolled } : c));
                     setCourses(next);
-                    saveStore('courses', next);
+                    saveCommunityCourses(supaUser, next);
                   }}
                   onAddCourseToTasks={(c) => {
                     const newTask: TaskItem = {
-                      id: Date.now(),
-                      title: { ar: c.title, en: c.title },
+                      id: 'task-' + Date.now(),
+                      title: c.title,
                       tag: 'study',
                       min: 45,
                       done: false,
@@ -664,13 +703,13 @@ export function FocuzzzApp() {
                     };
                     const next = [newTask, ...tasks];
                     setTasks(next);
-                    syncTasksToCloud(supaUser, next);
+                    saveTaskItem(supaUser, newTask, next);
                     showToast(L.taskLinkedToast.replace('{t}', c.title));
                   }}
                   onAddLessonToTasks={(ls: YouTubeLesson) => {
                     const newTask: TaskItem = {
-                      id: Date.now(),
-                      title: ls.title,
+                      id: 'task-' + Date.now(),
+                      title: ls.title[lang],
                       tag: 'study',
                       min: 30,
                       done: false,
@@ -678,7 +717,7 @@ export function FocuzzzApp() {
                     };
                     const next = [newTask, ...tasks];
                     setTasks(next);
-                    syncTasksToCloud(supaUser, next);
+                    saveTaskItem(supaUser, newTask, next);
                     showToast(L.taskLinkedToast.replace('{t}', ls.title[lang]));
                   }}
                   onWatchLesson={handleOpenMiniPlayer}
@@ -695,6 +734,10 @@ export function FocuzzzApp() {
                   doneTasksCount={tasks.filter((t) => t.done).length}
                   totalTasksCount={tasks.length}
                   isGuest={isGuest}
+                  userName={userName}
+                  photoUrl={photoUrl}
+                  avatarIdx={avatarIdx}
+                  onUpdateAvatar={handleUpdateAvatar}
                   onTogglePrivacy={(k) => setPrivacy((p) => ({ ...p, [k]: !p[k] }))}
                   onOpenFriends={() => requireAuth('friends', () => setFriendsModalOpen(true))}
                   onOpenThemeSheet={() => setThemeSheetOpen(true)}
@@ -730,11 +773,8 @@ export function FocuzzzApp() {
                     data-nav={t.k}
                     aria-current={on ? 'page' : undefined}
                     onClick={() => {
-                      if (t.k === 'lounge') {
-                        requireAuth('lounge', () => setTab('lounge'));
-                      } else {
-                        setTab(t.k);
-                      }
+                      if (t.k === 'lounge') requireAuth('lounge', () => setTab('lounge'));
+                      else setTab(t.k);
                     }}
                     className="press flex-1 min-w-0 min-h-[48px] px-1 rounded-[16px] flex flex-col items-center justify-center gap-0.5 border-0 cursor-pointer"
                     style={{
@@ -789,7 +829,9 @@ export function FocuzzzApp() {
           roomsModalOpen={roomsModalOpen}
           openSkill={openSkill}
           friends={friends}
+          rooms={rooms}
           userName={userName}
+          myFriendCode={myFriendCode}
           onCloseAll={() => {
             setReceipt(null);
             setThemeSheetOpen(false);
@@ -803,24 +845,50 @@ export function FocuzzzApp() {
             setTheme(t);
             setThemeSheetOpen(false);
           }}
-          onPublishCourse={async (c) => {
+          onPublishCourse={(c) => {
             const next = [c, ...courses];
             setCourses(next);
-            saveStore('courses', next);
+            saveCommunityCourses(supaUser, next);
             setUploadCourseOpen(false);
-            await publishCourseToCloud(supaUser, c);
             showToast(L.courseAdded);
           }}
-          onAddFriendPeer={async (peerId) => {
-            await sendFriendRequestCloud(supaUser, peerId);
-            showToast(L.friendCodeAdded);
+          onAddFriendByHandle={async (query) => {
+            if (!supaUser) return;
+            const res = await addFriendByHandle(supaUser, query);
+            showToast(res.ok ? L.friendCodeAdded : res.error || L.noResults);
+            if (res.ok) loadRealFriends(supaUser).then(setFriends);
           }}
           onCopyFriendCode={() => {
-            navigator.clipboard?.writeText(MY_FRIEND_CODE).catch(() => {});
+            navigator.clipboard?.writeText(myFriendCode).catch(() => {});
           }}
-          onJoinRoom={handleJoinRoomOrInvite}
+          onJoinRoom={(room) => {
+            setActiveRoom(room);
+            setRoomsModalOpen(false);
+            setTab('lounge');
+            showToast(L.joinOk.replace('{r}', room.name));
+          }}
+          onJoinInvite={async (raw) => {
+            if (!supaUser) return;
+            const room = await resolveInviteRoom(supaUser, raw);
+            if (!room) return;
+            setActiveRoom(room);
+            setRooms((prev) => (prev.some((r) => r.id === room.id) ? prev : [room, ...prev]));
+            setRoomsModalOpen(false);
+            setTab('lounge');
+            showToast(L.inviteJoinedToast.replace('{c}', (room.inviteCode || room.name).slice(0, 12)));
+          }}
+          onCreateRoom={async (name) => {
+            if (!supaUser) return;
+            const created = await createStudyRoom(supaUser, name);
+            if (!created) return;
+            setActiveRoom(created);
+            setRooms((prev) => [created, ...prev]);
+            setRoomsModalOpen(false);
+            setTab('lounge');
+            showToast(L.joinOk.replace('{r}', created.name));
+          }}
           onStartSkill={(sk) => {
-            setActiveSkill(sk.name);
+            setActiveSkill(sk.title);
             setActiveTaskId(null);
             setOpenSkill(null);
             setMode('up');
@@ -830,21 +898,19 @@ export function FocuzzzApp() {
           }}
           onAddSkillTask={(sk) => {
             const newTask: TaskItem = {
-              id: Date.now(),
-              title: sk.lessonTitle,
+              id: 'task-' + Date.now(),
+              title: sk.title,
               tag: 'study',
               min: 35,
               done: false,
-              skill: sk.name,
-              ytUrl: `https://www.youtube.com/watch?v=${sk.lessonVideoId}`,
+              skill: sk.title,
             };
             const next = [newTask, ...tasks];
             setTasks(next);
-            syncTasksToCloud(supaUser, next);
+            saveTaskItem(supaUser, newTask, next);
             setOpenSkill(null);
-            showToast(L.taskLinkedToast.replace('{t}', sk.lessonTitle[lang]));
+            showToast(L.taskLinkedToast.replace('{t}', sk.title));
           }}
-          onWatchLesson={handleOpenMiniPlayer}
         />
 
         {/* Toast Pill */}

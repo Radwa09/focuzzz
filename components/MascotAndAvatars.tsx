@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useId } from 'react';
+import React, { useId, useState } from 'react';
+import { AVATAR_PRESETS } from '@/data/rooms';
 import { AvatarLook, MoodKey } from '@/types/focuzzz';
 
 export function StandaloneCatMascot({
@@ -365,6 +366,38 @@ export function AvatarSVG({
       </g>
     </svg>
   );
+}
+
+/** Renders a real circular user profile image (`avatarUrl`) with graceful `onError` fallback to customizable AvatarSVG or initial badge */
+export function UserAvatar({
+  photoUrl,
+  name,
+  avatarIdx = 0,
+  size = 40,
+  mood = 'focus',
+}: {
+  photoUrl?: string | null;
+  name?: string;
+  avatarIdx?: number;
+  size?: number;
+  mood?: 'focus' | 'sleepy' | 'break';
+}) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const look = AVATAR_PRESETS[avatarIdx] || AVATAR_PRESETS[0];
+
+  if (photoUrl && !imgFailed) {
+    return (
+      <img
+        src={photoUrl}
+        alt={name || 'User avatar'}
+        width={size}
+        height={size}
+        onError={() => setImgFailed(true)}
+        className="w-full h-full object-cover block rounded-full"
+      />
+    );
+  }
+  return <AvatarSVG look={look} size={size} mood={mood} />;
 }
 
 export function WebCalloutCard({

@@ -1,15 +1,17 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ALL_LESSONS, PATH_SKILLS, extractYouTubeId } from '@/data/courses';
+import { ALL_LESSONS, extractYouTubeId } from '@/data/courses';
 import { TAGS, TXT } from '@/data/i18n';
-import { CommunityCourse, LangKey, TaskItem, TaskTagKey } from '@/types/focuzzz';
+import { CommunityCourse, LangKey, LiveSkill, TaskItem, TaskTagKey } from '@/types/focuzzz';
+import { StandaloneCatMascot } from './MascotAndAvatars';
 import { MiniPlayerLesson } from './YouTubeMiniPlayer';
 
 export function TasksTab({
   lang,
   tasks,
   courses,
+  skills,
   activeTaskId,
   onToggleDone,
   onDeleteTask,
@@ -20,15 +22,16 @@ export function TasksTab({
   lang: LangKey;
   tasks: TaskItem[];
   courses: CommunityCourse[];
-  activeTaskId: number | null;
-  onToggleDone: (id: number) => void;
-  onDeleteTask: (id: number) => void;
+  skills: LiveSkill[];
+  activeTaskId: string | null;
+  onToggleDone: (id: string) => void;
+  onDeleteTask: (id: string) => void;
   onSaveTask: (task: TaskItem) => void;
   onStartTask: (task: TaskItem) => void;
   onWatchLesson: (lesson: MiniPlayerLesson) => void;
 }) {
   const L = TXT[lang];
-  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftTag, setDraftTag] = useState<TaskTagKey>('study');
   const [draftMin, setDraftMin] = useState(25);
@@ -72,7 +75,7 @@ export function TasksTab({
 
   const openEdit = (t: TaskItem) => {
     setEditingId(t.id);
-    setDraftTitle(t.title[lang]);
+    setDraftTitle(t.title);
     setDraftTag(t.tag);
     setDraftMin(t.min);
     setDraftSkill(t.skill || '');
@@ -81,7 +84,7 @@ export function TasksTab({
   };
 
   const handleAddNew = () => {
-    const nid = Date.now();
+    const nid = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'task-' + Date.now();
     setEditingId(nid);
     setDraftTitle('');
     setDraftTag('study');
@@ -96,9 +99,7 @@ export function TasksTab({
     const existing = tasks.find((t) => t.id === editingId);
     onSaveTask({
       id: editingId,
-      title: existing
-        ? { ...existing.title, [lang]: draftTitle.trim() }
-        : { ar: draftTitle.trim(), en: draftTitle.trim() },
+      title: draftTitle.trim(),
       tag: draftTag,
       min: Math.max(5, Math.min(240, draftMin || 25)),
       done: existing ? existing.done : false,
@@ -109,7 +110,7 @@ export function TasksTab({
     setEditingId(null);
   };
 
-  const renderEditCard = (isNew: boolean) => (
+  const renderEditCard = () => (
     <div className="card-panel p-3.5 rounded-2xl flex flex-col gap-2.5" style={{ borderColor: 'var(--a1)' }}>
       <input
         type="text"
@@ -154,9 +155,9 @@ export function TasksTab({
           style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
         >
           <option value="">{L.noSkill}</option>
-          {PATH_SKILLS.map((s) => (
-            <option key={s.name} value={s.name}>
-              {s.name}
+          {skills.map((s) => (
+            <option key={s.id} value={s.title}>
+              {s.title}
             </option>
           ))}
         </select>
@@ -200,7 +201,6 @@ export function TasksTab({
           {L.cancel}
         </button>
       </div>
-      {isNew && <span className="sr-only">New task</span>}
     </div>
   );
 
@@ -218,7 +218,7 @@ export function TasksTab({
       </div>
 
       <div className="flex items-center justify-between gap-2 mt-3.5">
-        <h1 className="font-ed text-[26px] font-semibold leading-tight m-0">{L.tasks}</h1>
+        <h1 className="font-ed text-[25px] font-semibold leading-tight m-0">{L.tasks}</h1>
         <button
           type="button"
           onClick={handleAddNew}
@@ -229,10 +229,27 @@ export function TasksTab({
       </div>
 
       <div className="mt-4 flex flex-col gap-2.5">
-        {isEditingNew && renderEditCard(true)}
+        {isEditingNew && renderEditCard()}
+
+        {tasks.length === 0 && !isEditingNew && (
+          <div className="card-panel p-6 rounded-3xl text-center mt-2">
+            <StandaloneCatMascot mode="sleep" compact />
+            <div className="text-sm font-bold mt-2">{L.emptyTasksTitle}</div>
+            <p className="text-xs mt-1 mb-0" style={{ color: 'var(--muted)' }}>
+              {L.emptyTasksSub}
+            </p>
+            <button
+              type="button"
+              onClick={handleAddNew}
+              className="primary-btn mt-4 h-9 px-4 rounded-full text-xs font-bold cursor-pointer"
+            >
+              + {L.add}
+            </button>
+          </div>
+        )}
 
         {tasks.map((t) => {
-          if (editingId === t.id) return <React.Fragment key={t.id}>{renderEditCard(false)}</React.Fragment>;
+          if (editingId === t.id) return <React.Fragment key={t.id}>{renderEditCard()}</React.Fragment>;
           const tg = TAGS.find((g) => g.k === t.tag) || TAGS[0];
           const lesson = resolveLesson(t);
           const isActive = activeTaskId === t.id;
@@ -240,10 +257,7 @@ export function TasksTab({
             <article
               key={t.id}
               className="card-panel p-3.5 rounded-2xl"
-              style={{
-                borderColor: isActive ? 'var(--a1)' : 'var(--line)',
-                opacity: t.done ? 0.66 : 1,
-              }}
+              style={{ borderColor: isActive ? 'var(--a1)' : 'var(--line)', opacity: t.done ? 0.66 : 1 }}
             >
               <div className="flex items-start gap-2.5">
                 <button
@@ -260,14 +274,9 @@ export function TasksTab({
                   {t.done ? '✓' : ''}
                 </button>
                 <div className="flex-1 min-w-0">
-                  <div className={`text-[14px] font-semibold leading-snug ${t.done ? 'line-through' : ''}`}>
-                    {t.title[lang]}
-                  </div>
+                  <div className={`text-[14px] font-semibold leading-snug ${t.done ? 'line-through' : ''}`}>{t.title}</div>
                   <div className="flex items-center flex-wrap gap-1.5 mt-1.5">
-                    <span
-                      className="px-2 py-0.5 rounded-md text-[10px] font-semibold"
-                      style={{ background: 'var(--surface-2)', color: tg.col }}
-                    >
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold" style={{ background: 'var(--surface-2)', color: tg.col }}>
                       {tg[lang]}
                     </span>
                     <span className="font-mono-ed text-[10.5px]" style={{ color: 'var(--muted)' }}>
@@ -299,10 +308,7 @@ export function TasksTab({
                   style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}
                 >
                   <span className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-5 h-5 rounded-md grid place-items-center text-[9px] shrink-0"
-                      style={{ background: 'rgba(244,63,94,0.20)', color: '#FDA4AF' }}
-                    >
+                    <span className="w-5 h-5 rounded-md grid place-items-center text-[9px] shrink-0" style={{ background: 'rgba(244,63,94,0.20)', color: '#FDA4AF' }}>
                       ▶
                     </span>
                     <span className="text-[11px] font-medium truncate" style={{ color: 'var(--ink)' }}>

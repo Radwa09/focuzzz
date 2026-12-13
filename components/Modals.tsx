@@ -3,17 +3,16 @@
 import React, { useState } from 'react';
 import { extractYouTubeId } from '@/data/courses';
 import { THEMES, TXT } from '@/data/i18n';
-import { MY_FRIEND_CODE, STUDY_ROOMS, SUGGESTED_PEERS } from '@/data/rooms';
 import {
   CommunityCourse,
   FriendItem,
   LangKey,
+  LiveSkill,
   SessionReceipt,
-  SkillNode,
+  StudyRoom,
   ThemeKey,
 } from '@/types/focuzzz';
-import { AvatarSVG } from './MascotAndAvatars';
-import { MiniPlayerLesson } from './YouTubeMiniPlayer';
+import { StandaloneCatMascot, UserAvatar } from './MascotAndAvatars';
 
 export function Modals({
   lang,
@@ -25,17 +24,20 @@ export function Modals({
   roomsModalOpen,
   openSkill,
   friends,
+  rooms,
   userName,
+  myFriendCode,
   onCloseAll,
   onShareReceipt,
   onPickTheme,
   onPublishCourse,
-  onAddFriendPeer,
+  onAddFriendByHandle,
   onCopyFriendCode,
   onJoinRoom,
+  onJoinInvite,
+  onCreateRoom,
   onStartSkill,
   onAddSkillTask,
-  onWatchLesson,
 }: {
   lang: LangKey;
   theme: ThemeKey;
@@ -44,19 +46,22 @@ export function Modals({
   uploadCourseOpen: boolean;
   friendsModalOpen: boolean;
   roomsModalOpen: boolean;
-  openSkill: SkillNode | null;
+  openSkill: LiveSkill | null;
   friends: FriendItem[];
+  rooms: StudyRoom[];
   userName: string;
+  myFriendCode: string;
   onCloseAll: () => void;
   onShareReceipt: () => void;
   onPickTheme: (t: ThemeKey) => void;
   onPublishCourse: (c: CommunityCourse) => void;
-  onAddFriendPeer: (peerId: string) => void;
+  onAddFriendByHandle: (query: string) => void;
   onCopyFriendCode: () => void;
-  onJoinRoom: (roomName: string) => void;
-  onStartSkill: (skill: SkillNode) => void;
-  onAddSkillTask: (skill: SkillNode) => void;
-  onWatchLesson: (lesson: MiniPlayerLesson) => void;
+  onJoinRoom: (room: StudyRoom) => void;
+  onJoinInvite: (rawInvite: string) => void;
+  onCreateRoom: (name: string) => void;
+  onStartSkill: (skill: LiveSkill) => void;
+  onAddSkillTask: (skill: LiveSkill) => void;
 }) {
   const L = TXT[lang];
   const [ucTitle, setUcTitle] = useState('');
@@ -67,8 +72,8 @@ export function Modals({
   const [ucPublic, setUcPublic] = useState(true);
   const [roomSearch, setRoomSearch] = useState('');
   const [inviteCode, setInviteCode] = useState('');
+  const [newRoomName, setNewRoomName] = useState('');
   const [friendSearch, setFriendSearch] = useState('');
-  const [sentPeers, setSentPeers] = useState<string[]>([]);
   const [copied, setCopied] = useState(false);
 
   const anyOpen =
@@ -114,7 +119,7 @@ export function Modals({
           id="session-receipt-modal"
           role="dialog"
           aria-modal="true"
-          className="ticket-receipt anim-up relative z-10 w-[calc(100%-32px)] max-w-[360px] rounded-3xl p-5 m-auto"
+          className="ticket-receipt anim-up relative z-10 w-[calc(100%-32px)] max-w-[350px] rounded-3xl p-5 m-auto"
         >
           <div className="text-center">
             <div className="font-mono-ed text-[10px] font-bold" style={{ color: 'var(--a2)' }}>
@@ -142,7 +147,7 @@ export function Modals({
             <div className="flex justify-between gap-2">
               <span style={{ color: 'var(--muted)' }}>{L.ticketStreak}</span>
               <span className="font-bold">
-                🔥 12 {L.nights}
+                🔥 {receipt.streak} {L.nights}
               </span>
             </div>
           </div>
@@ -173,7 +178,7 @@ export function Modals({
           id="theme-studio-sheet"
           role="dialog"
           aria-modal="true"
-          className="relative z-10 w-full max-w-[448px] rounded-t-3xl sm:rounded-3xl p-5 pb-7"
+          className="relative z-10 w-full rounded-t-3xl p-5 pb-7"
           style={{ background: 'var(--surface)', border: '1px solid var(--line-strong)', animation: 'sheetUp .28s ease both' }}
         >
           <div className="flex items-center justify-between gap-2">
@@ -225,13 +230,13 @@ export function Modals({
         </div>
       )}
 
-      {/* 3. Upload Course Modal (YouTube URL + Make Public Toggle) */}
+      {/* 3. Upload Course Modal */}
       {uploadCourseOpen && (
         <div
           id="upload-course-sheet"
           role="dialog"
           aria-modal="true"
-          className="relative z-10 w-full max-w-[448px] rounded-t-3xl sm:rounded-3xl p-5 pb-7 max-h-[88dvh] overflow-y-auto"
+          className="relative z-10 w-full rounded-t-3xl p-5 pb-7 max-h-[85%] overflow-y-auto"
           style={{ background: 'var(--surface)', border: '1px solid var(--line-strong)', animation: 'sheetUp .28s ease both' }}
         >
           <div className="flex items-center justify-between gap-2">
@@ -331,12 +336,12 @@ export function Modals({
         </div>
       )}
 
-      {/* 4. Add Friend Modal */}
+      {/* 4. Add Friend Modal (100% Real Pathly `friendships` & `profiles`) */}
       {friendsModalOpen && (
         <div
           role="dialog"
           aria-modal="true"
-          className="relative z-10 w-full max-w-[448px] rounded-t-3xl sm:rounded-3xl p-5 pb-7 max-h-[85dvh] overflow-y-auto"
+          className="relative z-10 w-full rounded-t-3xl p-5 pb-7 max-h-[85%] overflow-y-auto"
           style={{ background: 'var(--surface)', border: '1px solid var(--line-strong)', animation: 'sheetUp .28s ease both' }}
         >
           <div className="flex items-center justify-between gap-2">
@@ -355,6 +360,7 @@ export function Modals({
               ✕
             </button>
           </div>
+
           <div
             className="mt-3 p-3 rounded-2xl flex items-center justify-between gap-2"
             style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}
@@ -364,7 +370,7 @@ export function Modals({
                 {L.myCodeLbl}
               </div>
               <div dir="ltr" className="font-mono-ed text-xs font-bold mt-0.5" style={{ color: 'var(--a2)' }}>
-                {MY_FRIEND_CODE}
+                {myFriendCode}
               </div>
             </div>
             <button
@@ -384,8 +390,8 @@ export function Modals({
             onSubmit={(e) => {
               e.preventDefault();
               if (!friendSearch.trim()) return;
+              onAddFriendByHandle(friendSearch.trim());
               setFriendSearch('');
-              onAddFriendPeer('custom');
             }}
             className="flex gap-2 mt-3"
           >
@@ -403,61 +409,47 @@ export function Modals({
           </form>
 
           <div className="mt-4">
-            <div className="text-xs font-bold mb-2" style={{ color: 'var(--a2)' }}>
-              {L.suggestedPeers}
-            </div>
-            <div className="flex flex-col gap-2">
-              {SUGGESTED_PEERS.map((p) => {
-                const sent = sentPeers.includes(p.id);
-                return (
+            {friends.length === 0 ? (
+              <div className="p-4 rounded-2xl text-center" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
+                <StandaloneCatMascot mode="sleep" compact />
+                <div className="text-xs font-bold mt-2">{L.emptyFriendsTitle}</div>
+                <div className="text-[11px] mt-0.5" style={{ color: 'var(--muted)' }}>
+                  {L.emptyFriendsSub}
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {friends.map((f) => (
                   <div
-                    key={p.id}
+                    key={f.id}
                     className="p-2.5 rounded-2xl flex items-center justify-between gap-2"
                     style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="w-8 h-8 rounded-full overflow-hidden shrink-0">
-                        <AvatarSVG look={p.look} size={32} mood="focus" />
+                        <UserAvatar photoUrl={f.avatarUrl} name={f.name} avatarIdx={f.avatarIdx} size={32} mood="focus" />
                       </span>
                       <div className="min-w-0">
-                        <div className="text-xs font-bold truncate">{p.name[lang]}</div>
+                        <div className="text-xs font-bold truncate">{f.name}</div>
                         <div className="text-[10px] truncate" style={{ color: 'var(--muted)' }}>
-                          {p.handle} · {p.track}
+                          {f.handle || L.onBreak}
                         </div>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!sent) {
-                          setSentPeers((prev) => [...prev, p.id]);
-                          onAddFriendPeer(p.id);
-                        }
-                      }}
-                      className="press h-7 px-2.5 rounded-lg text-[10.5px] font-bold shrink-0 cursor-pointer"
-                      style={{
-                        background: sent ? 'var(--soft)' : 'var(--a1)',
-                        color: sent ? 'var(--a2)' : 'var(--on-a1)',
-                        border: 'none',
-                      }}
-                    >
-                      {sent ? L.reqSentBtn : L.addPeerBtn}
-                    </button>
                   </div>
-                );
-              })}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
-          {friends.length > 0 && <span className="sr-only">Friends loaded</span>}
         </div>
       )}
 
-      {/* 5. All Rooms Modal (Max 50) */}
+      {/* 5. All Rooms Modal (Create Room + Join by ?invite=... + Real Pathly `study_rooms`) */}
       {roomsModalOpen && (
         <div
           role="dialog"
           aria-modal="true"
-          className="relative z-10 w-full max-w-[448px] rounded-t-3xl sm:rounded-3xl p-5 pb-7 max-h-[85dvh] overflow-y-auto"
+          className="relative z-10 w-full rounded-t-3xl p-5 pb-7 max-h-[85%] overflow-y-auto"
           style={{ background: 'var(--surface)', border: '1px solid var(--line-strong)', animation: 'sheetUp .28s ease both' }}
         >
           <div className="flex items-center justify-between gap-2">
@@ -476,6 +468,8 @@ export function Modals({
               ✕
             </button>
           </div>
+
+          {/* Join by Invite Code / Link */}
           <div className="flex gap-2 mt-3">
             <input
               type="text"
@@ -489,7 +483,7 @@ export function Modals({
               type="button"
               onClick={() => {
                 if (!inviteCode.trim()) return;
-                onJoinRoom(inviteCode.trim());
+                onJoinInvite(inviteCode.trim());
                 setInviteCode('');
               }}
               className="primary-btn h-10 px-3.5 rounded-xl text-xs font-bold cursor-pointer"
@@ -497,55 +491,81 @@ export function Modals({
               {L.join}
             </button>
           </div>
-          <input
-            type="search"
-            value={roomSearch}
-            onChange={(e) => setRoomSearch(e.target.value)}
-            placeholder={L.searchRooms}
-            className="w-full h-9 rounded-xl px-3 text-xs mt-3"
-            style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
-          />
-          <div className="mt-3 flex flex-col gap-2">
-            {STUDY_ROOMS.filter(
-              (r) =>
-                !roomSearch.trim() ||
-                r.name.ar.toLowerCase().includes(roomSearch.toLowerCase()) ||
-                r.name.en.toLowerCase().includes(roomSearch.toLowerCase())
-            ).map((r) => (
-              <div
-                key={r.id}
-                className="p-3 rounded-2xl flex items-center justify-between gap-2"
-                style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}
-              >
-                <div className="min-w-0">
-                  <div className="text-xs font-bold truncate">{r.name[lang]}</div>
-                  <div className="text-[10.5px] mt-0.5" style={{ color: 'var(--muted)' }}>
-                    {r.cat} · {r.now}/{r.max}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onJoinRoom(r.name[lang])}
-                  className="primary-btn h-8 px-3 rounded-xl text-[11px] font-bold shrink-0 cursor-pointer"
-                >
-                  {L.join}
-                </button>
-              </div>
-            ))}
+
+          {/* Create New Study Room */}
+          <div className="flex gap-2 mt-2.5">
+            <input
+              type="text"
+              value={newRoomName}
+              onChange={(e) => setNewRoomName(e.target.value)}
+              placeholder={L.roomNamePh}
+              className="flex-1 h-10 rounded-xl px-3 text-xs"
+              style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                if (!newRoomName.trim()) return;
+                onCreateRoom(newRoomName.trim());
+                setNewRoomName('');
+              }}
+              className="card-panel press h-10 px-3 rounded-xl text-[11px] font-bold cursor-pointer"
+              style={{ color: 'var(--a2)', borderColor: 'var(--a1)' }}
+            >
+              {L.createRoomBtn}
+            </button>
           </div>
+
+          {rooms.length > 0 && (
+            <>
+              <input
+                type="search"
+                value={roomSearch}
+                onChange={(e) => setRoomSearch(e.target.value)}
+                placeholder={L.searchRooms}
+                className="w-full h-9 rounded-xl px-3 text-xs mt-3"
+                style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
+              />
+              <div className="mt-3 flex flex-col gap-2">
+                {rooms
+                  .filter((r) => !roomSearch.trim() || r.name.toLowerCase().includes(roomSearch.toLowerCase()))
+                  .map((r) => (
+                    <div
+                      key={r.id}
+                      className="p-3 rounded-2xl flex items-center justify-between gap-2"
+                      style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold truncate">{r.name}</div>
+                        <div className="text-[10.5px] mt-0.5" style={{ color: 'var(--muted)' }}>
+                          {r.cat || 'Study'} · {r.memberCount}/{r.maxMembers}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onJoinRoom(r)}
+                        className="primary-btn h-8 px-3 rounded-xl text-[11px] font-bold shrink-0 cursor-pointer"
+                      >
+                        {L.join}
+                      </button>
+                    </div>
+                  ))}
+              </div>
+            </>
+          )}
         </div>
       )}
 
-      {/* 6. Skill Detail Sheet */}
+      {/* 6. Live Pathly Skill Detail Sheet */}
       {openSkill && (
         <div
           role="dialog"
           aria-modal="true"
-          className="relative z-10 w-full max-w-[448px] rounded-t-3xl sm:rounded-3xl p-5 pb-7 max-h-[85dvh] overflow-y-auto"
+          className="relative z-10 w-full rounded-t-3xl p-5 pb-7 max-h-[85%] overflow-y-auto"
           style={{ background: 'var(--surface)', border: '1px solid var(--line-strong)', animation: 'sheetUp .28s ease both' }}
         >
           <div className="flex items-center justify-between gap-2">
-            <h2 className="font-ed text-2xl font-bold m-0">{openSkill.name}</h2>
+            <h2 className="font-ed text-xl font-bold m-0">{openSkill.title}</h2>
             <button
               type="button"
               onClick={onCloseAll}
@@ -556,34 +576,22 @@ export function Modals({
             </button>
           </div>
           <div className="mt-3 space-y-2.5 text-xs">
-            <div className="p-3 rounded-2xl" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
-              <div className="font-bold" style={{ color: 'var(--a2)' }}>
-                {L.outcome}
+            {openSkill.description && (
+              <div className="p-3 rounded-2xl" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
+                <div className="font-bold" style={{ color: 'var(--a2)' }}>
+                  {L.outcome}
+                </div>
+                <div className="mt-1">{openSkill.description}</div>
               </div>
-              <div className="mt-1">{openSkill.outcome[lang]}</div>
-            </div>
-            <div className="p-3 rounded-2xl" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
-              <div className="font-bold" style={{ color: 'var(--a2)' }}>
-                {L.exercise}
+            )}
+            {openSkill.exercise && (
+              <div className="p-3 rounded-2xl" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
+                <div className="font-bold" style={{ color: 'var(--a2)' }}>
+                  {L.exercise}
+                </div>
+                <div className="mt-1">{openSkill.exercise}</div>
               </div>
-              <div className="mt-1">{openSkill.exercise[lang]}</div>
-            </div>
-            <button
-              type="button"
-              onClick={() =>
-                onWatchLesson({
-                  videoId: openSkill.lessonVideoId,
-                  title: openSkill.lessonTitle[lang],
-                  channel: 'Focuzzz Arabic Course',
-                  url: `https://www.youtube.com/watch?v=${openSkill.lessonVideoId}`,
-                })
-              }
-              className="press w-full p-3 rounded-2xl flex items-center justify-between gap-2 text-start cursor-pointer"
-              style={{ background: 'var(--soft)', border: '1px solid var(--a1)', color: 'var(--ink)' }}
-            >
-              <span className="font-semibold truncate">🎬 {openSkill.lessonTitle[lang]}</span>
-              <span className="font-bold shrink-0">{L.watchLesson}</span>
-            </button>
+            )}
           </div>
           <div className="flex flex-col gap-2 mt-4">
             <button

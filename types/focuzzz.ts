@@ -19,6 +19,15 @@ export interface AvatarLook {
   kind: 'bun' | 'beanie' | 'astro' | 'cat';
 }
 
+export interface UserProfile {
+  id: string;
+  displayName: string;
+  username?: string;
+  avatarUrl?: string | null;
+  avatarIdx: number;
+  dailyGoalMinutes: number;
+}
+
 export interface YouTubeLesson {
   id: string;
   videoId: string;
@@ -55,56 +64,66 @@ export interface CommunityCourse {
 }
 
 export interface TaskItem {
-  id: number;
-  title: BilingualText;
+  id: string;
+  title: string;
   tag: TaskTagKey;
   min: number;
   done: boolean;
   skill?: string;
   lessonId?: string;
   ytUrl?: string;
-  isNew?: boolean;
 }
 
 export interface RoomMember {
   id: string;
-  name: BilingualText;
+  userId: string;
+  name: string;
   sec: number;
   active: boolean;
   mood: 'focus' | 'sleepy' | 'break';
   me?: boolean;
-  look: AvatarLook;
-  task: BilingualText;
+  hideRank?: boolean;
+  avatarUrl?: string | null;
+  avatarIdx: number;
+  task: string;
 }
 
 export interface ChatMessage {
   id: string;
-  memberIdx: number;
+  userId?: string;
+  senderName: string;
+  senderAvatarUrl?: string | null;
+  senderAvatarIdx: number;
   time: string;
   text?: string;
   ticket?: {
     title: string;
     min: number;
+    streak?: number;
   };
 }
 
 export interface StudyRoom {
   id: string;
-  name: BilingualText;
-  cat: string;
-  now: number;
-  max: number;
-  priv?: boolean;
+  name: string;
+  inviteCode?: string;
+  cat?: string;
+  memberCount: number;
+  maxMembers: number;
+  isPrivate?: boolean;
 }
 
 export interface FriendItem {
   id: string;
-  name: BilingualText;
+  userId: string;
+  name: string;
   handle: string;
   status: 'studying' | 'break' | 'offline';
-  room?: BilingualText;
+  roomName?: string;
+  roomId?: string;
   sec: number;
-  look: AvatarLook;
+  avatarUrl?: string | null;
+  avatarIdx: number;
 }
 
 export interface PrivacySettings {
@@ -117,6 +136,7 @@ export interface PrivacySettings {
 export interface SessionReceipt {
   title: string;
   min: number;
+  streak: number;
   time: string;
   shared: boolean;
 }
@@ -124,17 +144,24 @@ export interface SessionReceipt {
 export interface TopBannerAlert {
   type: 'task' | 'friend';
   text: string;
+  roomId?: string;
   roomName?: string;
 }
 
-export interface SkillNode {
-  name: string;
-  moduleIdx: number;
+export interface LiveTrack {
+  id: string;
+  slug: string;
+  title: string;
+  titleEn: string;
+  description: string;
+  descriptionEn: string;
+}
+
+export interface LiveSkill {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  exercise: string;
   done: boolean;
-  min: number;
-  lessonVideoId: string;
-  lessonTitle: BilingualText;
-  prereq: BilingualText;
-  outcome: BilingualText;
-  exercise: BilingualText;
 }

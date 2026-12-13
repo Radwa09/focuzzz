@@ -1,15 +1,17 @@
 'use client';
 
 import React, { useState } from 'react';
-import { PATH_MODULES, PATH_SKILLS, STRUCTURED_COURSES, SUBJECTS } from '@/data/courses';
+import { STRUCTURED_COURSES, SUBJECTS } from '@/data/courses';
 import { TXT } from '@/data/i18n';
-import { CommunityCourse, LangKey, SkillNode, YouTubeLesson } from '@/types/focuzzz';
-import { WebCalloutCard } from './MascotAndAvatars';
+import { CommunityCourse, LangKey, LiveSkill, LiveTrack, YouTubeLesson } from '@/types/focuzzz';
+import { StandaloneCatMascot, WebCalloutCard } from './MascotAndAvatars';
 import { MiniPlayerLesson } from './YouTubeMiniPlayer';
 
 export function CoursesTab({
   lang,
   communityCourses,
+  track,
+  skills,
   onOpenUpload,
   onToggleEnroll,
   onAddCourseToTasks,
@@ -20,12 +22,14 @@ export function CoursesTab({
 }: {
   lang: LangKey;
   communityCourses: CommunityCourse[];
+  track: LiveTrack | null;
+  skills: LiveSkill[];
   onOpenUpload: () => void;
   onToggleEnroll: (id: string) => void;
   onAddCourseToTasks: (c: CommunityCourse) => void;
   onAddLessonToTasks: (ls: YouTubeLesson) => void;
   onWatchLesson: (lesson: MiniPlayerLesson) => void;
-  onOpenSkill: (skill: SkillNode) => void;
+  onOpenSkill: (skill: LiveSkill) => void;
   onOpenWebsite: () => void;
 }) {
   const L = TXT[lang];
@@ -48,8 +52,12 @@ export function CoursesTab({
     (c) => !q || c.title.toLowerCase().includes(q) || c.desc.toLowerCase().includes(q) || c.cat.toLowerCase().includes(q)
   );
 
-  const doneCount = PATH_SKILLS.filter((s) => s.done).length;
-  const pct = Math.round((doneCount / PATH_SKILLS.length) * 100);
+  const filteredSkills = skills.filter(
+    (s) => !q || s.title.toLowerCase().includes(q) || s.description.toLowerCase().includes(q) || s.slug.toLowerCase().includes(q)
+  );
+
+  const doneCount = skills.filter((s) => s.done).length;
+  const pct = skills.length > 0 ? Math.round((doneCount / skills.length) * 100) : 0;
 
   return (
     <div>
@@ -112,21 +120,17 @@ export function CoursesTab({
         <div className="flex flex-col gap-3">
           {filteredStructured.map((course) => (
             <article key={course.id} className="card-panel p-3.5 rounded-2xl">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold" style={{ background: 'var(--soft)', color: 'var(--a2)' }}>
-                      {course.level[lang]}
-                    </span>
-                    <span className="font-mono-ed text-[10px]" style={{ color: 'var(--muted)' }}>
-                      {course.totalDuration}
-                    </span>
-                  </div>
-                  <h3 className="text-[14px] font-bold mt-1.5 mb-0">{course.title[lang]}</h3>
-                  <div className="text-[11px] mt-0.5" style={{ color: 'var(--muted)' }}>
-                    {course.instructor}
-                  </div>
-                </div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold" style={{ background: 'var(--soft)', color: 'var(--a2)' }}>
+                  {course.level[lang]}
+                </span>
+                <span className="font-mono-ed text-[10px]" style={{ color: 'var(--muted)' }}>
+                  {course.totalDuration}
+                </span>
+              </div>
+              <h3 className="text-[14px] font-bold mt-1.5 mb-0">{course.title[lang]}</h3>
+              <div className="text-[11px] mt-0.5" style={{ color: 'var(--muted)' }}>
+                {course.instructor}
               </div>
 
               <div className="mt-3 flex flex-col gap-1.5">
@@ -179,7 +183,7 @@ export function CoursesTab({
         </div>
       </div>
 
-      {/* Community / User-Uploaded Public Courses */}
+      {/* Real User-Uploaded / Community Courses (No Fake Seeded Courses) */}
       <div className="mt-6">
         <div className="flex items-baseline justify-between mb-2">
           <h2 className="font-ed text-[19px] font-semibold m-0">{L.communityCourses}</h2>
@@ -188,111 +192,131 @@ export function CoursesTab({
           </span>
         </div>
 
-        <div className="flex flex-col gap-2.5">
-          {filteredCommunity.map((c) => (
-            <article key={c.id} className="card-panel p-3.5 rounded-2xl">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <span className="px-2 py-0.5 rounded-md text-[10px] font-bold" style={{ background: 'var(--soft)', color: 'var(--a2)' }}>
-                    {c.cat}
-                  </span>
-                  <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold" style={{ background: 'var(--surface-2)', color: 'var(--ink)' }}>
-                    {c.isPublic ? L.publicBadge : L.privateBadge}
-                  </span>
-                </div>
-                <span className="text-[10.5px]" style={{ color: 'var(--muted)' }}>
-                  {c.author}
-                </span>
-              </div>
-              <h3 className="text-[14px] font-bold mt-2 mb-0">{c.title}</h3>
-              {c.desc && (
-                <p className="text-xs mt-1 mb-0" style={{ color: 'var(--muted)' }}>
-                  {c.desc}
-                </p>
-              )}
-              <div className="flex items-center gap-2 mt-3">
-                <button
-                  type="button"
-                  onClick={() => onToggleEnroll(c.id)}
-                  className="press h-8 px-3 rounded-xl text-[11px] font-bold cursor-pointer"
-                  style={{
-                    background: c.enrolled ? 'var(--soft)' : 'var(--bg)',
-                    border: `1px solid ${c.enrolled ? 'var(--a1)' : 'var(--line)'}`,
-                    color: c.enrolled ? 'var(--a2)' : 'var(--ink)',
-                  }}
-                >
-                  {c.enrolled ? L.enrolledBtn : L.enrollBtn}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onAddCourseToTasks(c)}
-                  className="primary-btn h-8 px-3 rounded-xl text-[11px] font-bold cursor-pointer"
-                >
-                  {L.linkToTask}
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onWatchLesson({
-                      videoId: c.videoId,
-                      title: c.title,
-                      channel: c.author,
-                      url: c.url,
-                    })
-                  }
-                  className="card-panel press ms-auto h-8 px-2.5 rounded-xl text-[11px] font-semibold cursor-pointer"
-                  style={{ color: 'var(--ink)' }}
-                >
-                  ▶
-                </button>
-              </div>
-            </article>
-          ))}
-        </div>
-      </div>
-
-      {/* Optional Built-In Data Engineering Path */}
-      <div className="mt-6">
-        <div className="flex items-baseline justify-between mb-2">
-          <h2 className="font-ed text-[19px] font-semibold m-0">{L.builtinPath}</h2>
-          <span className="font-mono-ed text-xs font-semibold" style={{ color: 'var(--a2)' }}>
-            {pct}%
-          </span>
-        </div>
-        <div className="flex flex-col gap-2">
-          {PATH_SKILLS.map((sk) => (
+        {filteredCommunity.length === 0 ? (
+          <div className="card-panel p-5 rounded-2xl text-center">
+            <StandaloneCatMascot mode="sleep" compact />
+            <div className="text-xs font-bold mt-2">{L.emptyCoursesTitle}</div>
+            <p className="text-[11px] mt-1 mb-0" style={{ color: 'var(--muted)' }}>
+              {L.emptyCoursesSub}
+            </p>
             <button
-              key={sk.name}
               type="button"
-              onClick={() => onOpenSkill(sk)}
-              className="card-panel press w-full px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-2 text-start cursor-pointer"
+              onClick={onOpenUpload}
+              className="primary-btn mt-3 h-8 px-4 rounded-full text-[11px] font-bold cursor-pointer"
             >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span
-                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                  style={{
-                    background: sk.done ? 'var(--a1)' : 'transparent',
-                    border: `1.5px solid ${sk.done ? 'var(--a1)' : 'var(--muted)'}`,
-                  }}
-                />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold truncate" style={{ color: 'var(--ink)' }}>
-                    {sk.name}
-                  </div>
-                  <div className="text-[10px]" style={{ color: 'var(--muted)' }}>
-                    {PATH_MODULES[sk.moduleIdx]?.[lang]}
-                  </div>
-                </div>
-              </div>
-              <span className="font-mono-ed text-[10.5px] shrink-0" style={{ color: 'var(--a2)' }}>
-                {sk.min} {L.min}
-              </span>
+              {L.uploadCourseBtn}
             </button>
-          ))}
-        </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2.5">
+            {filteredCommunity.map((c) => (
+              <article key={c.id} className="card-panel p-3.5 rounded-2xl">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold" style={{ background: 'var(--soft)', color: 'var(--a2)' }}>
+                      {c.cat}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold" style={{ background: 'var(--surface-2)', color: 'var(--ink)' }}>
+                      {c.isPublic ? L.publicBadge : L.privateBadge}
+                    </span>
+                  </div>
+                  <span className="text-[10.5px]" style={{ color: 'var(--muted)' }}>
+                    {c.author}
+                  </span>
+                </div>
+                <h3 className="text-[14px] font-bold mt-2 mb-0">{c.title}</h3>
+                {c.desc && (
+                  <p className="text-xs mt-1 mb-0" style={{ color: 'var(--muted)' }}>
+                    {c.desc}
+                  </p>
+                )}
+                <div className="flex items-center gap-2 mt-3">
+                  <button
+                    type="button"
+                    onClick={() => onToggleEnroll(c.id)}
+                    className="press h-8 px-3 rounded-xl text-[11px] font-bold cursor-pointer"
+                    style={{
+                      background: c.enrolled ? 'var(--soft)' : 'var(--bg)',
+                      border: `1px solid ${c.enrolled ? 'var(--a1)' : 'var(--line)'}`,
+                      color: c.enrolled ? 'var(--a2)' : 'var(--ink)',
+                    }}
+                  >
+                    {c.enrolled ? L.enrolledBtn : L.enrollBtn}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onAddCourseToTasks(c)}
+                    className="primary-btn h-8 px-3 rounded-xl text-[11px] font-bold cursor-pointer"
+                  >
+                    {L.linkToTask}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onWatchLesson({
+                        videoId: c.videoId,
+                        title: c.title,
+                        channel: c.author,
+                        url: c.url,
+                      })
+                    }
+                    className="card-panel press ms-auto h-8 px-2.5 rounded-xl text-[11px] font-semibold cursor-pointer"
+                    style={{ color: 'var(--ink)' }}
+                  >
+                    ▶
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* Full Roadmap & Website Callout Card */}
+      {/* Live Pathly Roadmap Skills (Fetched Directly from Supabase `tracks` & `skills` tables!) */}
+      {skills.length > 0 && (
+        <div className="mt-6">
+          <div className="flex items-baseline justify-between mb-2">
+            <h2 className="font-ed text-[19px] font-semibold m-0">
+              {track ? (lang === 'ar' ? track.title : track.titleEn) : L.builtinPath}
+            </h2>
+            <span className="font-mono-ed text-xs font-semibold" style={{ color: 'var(--a2)' }}>
+              {pct}%
+            </span>
+          </div>
+          <div className="flex flex-col gap-2">
+            {filteredSkills.map((sk) => (
+              <button
+                key={sk.id}
+                type="button"
+                onClick={() => onOpenSkill(sk)}
+                className="card-panel press w-full px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-2 text-start cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{
+                      background: sk.done ? 'var(--a1)' : 'transparent',
+                      border: `1.5px solid ${sk.done ? 'var(--a1)' : 'var(--muted)'}`,
+                    }}
+                  />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold truncate" style={{ color: 'var(--ink)' }}>
+                      {sk.title}
+                    </div>
+                    <div className="text-[10.5px] truncate" style={{ color: 'var(--muted)' }}>
+                      {sk.description}
+                    </div>
+                  </div>
+                </div>
+                <span className="font-mono-ed text-[10px] shrink-0" style={{ color: 'var(--a2)' }}>
+                  ↗
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <WebCalloutCard text={L.webBannerText} btnLabel={L.webBannerBtn} onOpen={onOpenWebsite} />
     </div>
   );

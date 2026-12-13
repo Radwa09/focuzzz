@@ -2,8 +2,8 @@
 
 import React from 'react';
 import { MOODS, TAGS, THEMES, TXT } from '@/data/i18n';
-import { AvatarLook, LangKey, MoodKey, RoomMember, TaskItem, ThemeKey, TimerMode } from '@/types/focuzzz';
-import { AvatarSVG, CafeWindowScene, StandaloneCatMascot } from './MascotAndAvatars';
+import { LangKey, MoodKey, RoomMember, TaskItem, ThemeKey, TimerMode } from '@/types/focuzzz';
+import { CafeWindowScene, StandaloneCatMascot, UserAvatar } from './MascotAndAvatars';
 import { MiniPlayerLesson, YouTubeMiniPlayer } from './YouTubeMiniPlayer';
 
 const DIAL_TICKS = Array.from({ length: 60 }, (_, i) => {
@@ -38,10 +38,13 @@ export function FocusTab({
   stopped,
   mood,
   lofi,
-  myLook,
+  myPhotoUrl,
+  myAvatarIdx,
+  myName,
   goalPercent,
   streakDays,
   isGuest,
+  activeRoomName,
   activeTask,
   activeSkill,
   activeLesson,
@@ -70,10 +73,13 @@ export function FocusTab({
   stopped: boolean;
   mood: MoodKey;
   lofi: boolean;
-  myLook: AvatarLook;
+  myPhotoUrl?: string | null;
+  myAvatarIdx: number;
+  myName: string;
   goalPercent: number;
   streakDays: number;
   isGuest: boolean;
+  activeRoomName: string | null;
   activeTask: TaskItem | null;
   activeSkill: string | null;
   activeLesson: MiniPlayerLesson | null;
@@ -105,7 +111,7 @@ export function FocusTab({
   const hy = (150 + 120 * Math.sin(rad)).toFixed(2);
 
   const hasActiveFocus = !!(activeTask || activeSkill);
-  const activeTitle = activeTask ? activeTask.title[lang] : activeSkill || '';
+  const activeTitle = activeTask ? activeTask.title : activeSkill || '';
   const activeTag = activeTask ? TAGS.find((g) => g.k === activeTask.tag) || TAGS[0] : null;
   const statusText = run ? L.running : stopped ? L.stopped : L.ready;
   const curThemeObj = THEMES.find((t) => t.k === theme) || THEMES[0];
@@ -203,7 +209,7 @@ export function FocusTab({
               />
             </svg>
             <span className="absolute inset-[4px] rounded-full overflow-hidden block">
-              <AvatarSVG look={myLook} size={32} mood="focus" />
+              <UserAvatar photoUrl={myPhotoUrl} name={myName} avatarIdx={myAvatarIdx} size={32} mood="focus" />
             </span>
           </div>
           <div className="min-w-0">
@@ -501,24 +507,30 @@ export function FocusTab({
         })}
       </div>
 
-      {/* Live Room Strip */}
+      {/* Live Room Strip (Real room & live member count) */}
       <div className="fo-dim card-panel mt-4 px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex shrink-0">
-            {members.slice(0, 3).map((m, pos) => (
-              <span
-                key={m.id}
-                className="w-6 h-6 rounded-full overflow-hidden block"
-                style={{ border: '1.5px solid var(--bg)', marginInlineStart: pos ? '-7px' : 0 }}
-              >
-                <AvatarSVG look={m.look} size={24} mood={m.mood} />
-              </span>
-            ))}
-          </div>
+          {members.length > 0 ? (
+            <div className="flex shrink-0">
+              {members.slice(0, 3).map((m, pos) => (
+                <span
+                  key={m.id}
+                  className="w-6 h-6 rounded-full overflow-hidden block"
+                  style={{ border: '1.5px solid var(--bg)', marginInlineStart: pos ? '-7px' : 0 }}
+                >
+                  <UserAvatar photoUrl={m.avatarUrl} name={m.name} avatarIdx={m.avatarIdx} size={24} mood={m.mood} />
+                </span>
+              ))}
+            </div>
+          ) : (
+            <span className="w-7 h-7 rounded-full grid place-items-center text-xs shrink-0" style={{ background: 'var(--soft)', color: 'var(--a2)' }}>
+              🕯️
+            </span>
+          )}
           <div className="min-w-0">
-            <div className="text-[12.5px] font-semibold truncate">{L.roomName}</div>
+            <div className="text-[12.5px] font-semibold truncate">{activeRoomName || L.noActiveRoom}</div>
             <div className="text-[11px]" style={{ color: 'var(--muted)' }}>
-              14 {L.studyingNow}
+              {members.filter((m) => m.active).length} {L.studyingNow}
             </div>
           </div>
         </div>

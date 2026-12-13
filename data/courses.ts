@@ -1,4 +1,4 @@
-import { CommunityCourse, SkillNode, StructuredCourse, YouTubeLesson } from '@/types/focuzzz';
+import { StructuredCourse, YouTubeLesson } from '@/types/focuzzz';
 
 export const SUBJECTS = [
   { key: 'all', ar: 'الكل', en: 'All', col: '#A78BFA' },
@@ -164,99 +164,6 @@ export const STRUCTURED_COURSES: StructuredCourse[] = [
 ];
 
 export const ALL_LESSONS: YouTubeLesson[] = STRUCTURED_COURSES.flatMap((c) => c.lessons);
-
-export const INITIAL_COMMUNITY_COURSES: CommunityCourse[] = [
-  {
-    id: 'cc-1',
-    title: 'سلسلة SQL العملية لمهندسي البيانات',
-    desc: '12 درسًا تطبيقيًا مع ملفات تمارين حقيقية في PostgreSQL.',
-    cat: 'SQL',
-    author: 'سارة',
-    isPublic: true,
-    enrolled: true,
-    dur: '12 درس',
-    url: 'https://www.youtube.com/watch?v=HXV3zeQKqGY',
-    videoId: 'HXV3zeQKqGY',
-  },
-  {
-    id: 'cc-2',
-    title: 'مدخل سريع إلى Python & Pandas',
-    desc: 'تنظيف وتحليل البيانات في 8 حلقات قصيرة وممتعة.',
-    cat: 'Python',
-    author: 'عمر',
-    isPublic: true,
-    enrolled: false,
-    dur: '8 دروس',
-    url: 'https://www.youtube.com/watch?v=vmEHCJofslg',
-    videoId: 'vmEHCJofslg',
-  },
-];
-
-export const PATH_MODULES = [
-  { ar: 'الأساسيات', en: 'Foundations' },
-  { ar: 'نمذجة البيانات', en: 'Data Modeling' },
-  { ar: 'خطوط البيانات', en: 'Pipelines & ETL' },
-  { ar: 'البيانات الضخمة', en: 'Big Data' },
-  { ar: 'السحابة والتشغيل', en: 'Cloud & Ops' },
-];
-
-export const PATH_SKILLS: SkillNode[] = [
-  {
-    name: 'Python for Data',
-    moduleIdx: 0,
-    done: true,
-    min: 310,
-    lessonVideoId: 'vmEHCJofslg',
-    lessonTitle: { ar: 'تنظيف البيانات باستخدام Python & Pandas', en: 'Python & Pandas Data Cleaning' },
-    prereq: { ar: 'أساسيات البرمجة', en: 'Basic programming' },
-    outcome: { ar: 'بناء سكربتات تنظيف وتحويل ملفات CSV و JSON.', en: 'Build clean Python scripts for CSV/JSON.' },
-    exercise: { ar: 'تنظيف ملف مبيعات من 10,000 صف وحفظه بصيغة Parquet.', en: 'Clean a 10k-row sales dataset and export Parquet.' },
-  },
-  {
-    name: 'SQL Essentials',
-    moduleIdx: 0,
-    done: true,
-    min: 420,
-    lessonVideoId: 'HXV3zeQKqGY',
-    lessonTitle: { ar: 'إتقان SQL Joins و Window Functions', en: 'Mastering SQL Joins & Window Functions' },
-    prereq: { ar: 'لا يوجد', en: 'None' },
-    outcome: { ar: 'كتابة استعلامات تحليلية متقدمة باستخدام CTEs و Joins.', en: 'Write analytical queries with CTEs and Joins.' },
-    exercise: { ar: 'حساب الاحتفاظ الشهري للمستخدمين باستخدام Window Functions.', en: 'Compute monthly user retention with Window Functions.' },
-  },
-  {
-    name: 'Dimensional Modeling',
-    moduleIdx: 1,
-    done: false,
-    min: 95,
-    lessonVideoId: 'bWIZqtlpouA',
-    lessonTitle: { ar: 'تصميم Star Schema وجداول الحقائق', en: 'Star Schema & Fact Table Design' },
-    prereq: { ar: 'SQL Essentials', en: 'SQL Essentials' },
-    outcome: { ar: 'تصميم مستودع بيانات سريع للتحليلات والتقارير.', en: 'Design fast analytical Star Schemas.' },
-    exercise: { ar: 'تصميم جدول حقائق للمبيعات مع 4 جداول أبعاد.', en: 'Model a sales fact table with 4 dimensions.' },
-  },
-  {
-    name: 'ETL & Apache Airflow',
-    moduleIdx: 2,
-    done: false,
-    min: 60,
-    lessonVideoId: 'K9AnJ9_ZAXE',
-    lessonTitle: { ar: 'بناء وجدولة خطوط ETL عبر Airflow', en: 'Building & Scheduling ETL DAGs in Airflow' },
-    prereq: { ar: 'Python + SQL', en: 'Python + SQL' },
-    outcome: { ar: 'بناء خط بيانات يومي موثوق مع إعادة المحاولة التلقائية.', en: 'Build reliable daily ETL DAGs with retries.' },
-    exercise: { ar: 'سحب بيانات يومية من API وحفظها في PostgreSQL.', en: 'Ingest daily API data into PostgreSQL.' },
-  },
-  {
-    name: 'ML Data Pipelines',
-    moduleIdx: 3,
-    done: false,
-    min: 0,
-    lessonVideoId: 'i_LwzRVP7bg',
-    lessonTitle: { ar: 'تجهيز البيانات لتعلم الآلة', en: 'Feature Engineering & ML Pipelines' },
-    prereq: { ar: 'Python for Data', en: 'Python for Data' },
-    outcome: { ar: 'تجهيز ميزات البيانات لتدريب نماذج تعلم الآلة.', en: 'Prepare clean feature sets for ML models.' },
-    exercise: { ar: 'بناء Feature Pipeline متكامل لبيانات العملاء.', en: 'Build an end-to-end customer feature pipeline.' },
-  },
-];
 
 /** Extracts an 11-char YouTube video ID from standard watch, youtu.be, shorts, or embed URLs. */
 export function extractYouTubeId(rawUrl: string): string {

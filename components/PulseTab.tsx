@@ -1,10 +1,11 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { TXT } from '@/data/i18n';
+import { AVATAR_PRESETS } from '@/data/rooms';
 import { ComputedFocusStats } from '@/lib/focuzzzBackend';
 import { LangKey, PrivacySettings } from '@/types/focuzzz';
-import { WebCalloutCard } from './MascotAndAvatars';
+import { AvatarSVG, UserAvatar, WebCalloutCard } from './MascotAndAvatars';
 
 export function PulseTab({
   lang,
@@ -13,6 +14,10 @@ export function PulseTab({
   doneTasksCount,
   totalTasksCount,
   isGuest,
+  userName,
+  photoUrl,
+  avatarIdx,
+  onUpdateAvatar,
   onTogglePrivacy,
   onOpenFriends,
   onOpenThemeSheet,
@@ -26,6 +31,10 @@ export function PulseTab({
   doneTasksCount: number;
   totalTasksCount: number;
   isGuest: boolean;
+  userName: string;
+  photoUrl?: string | null;
+  avatarIdx: number;
+  onUpdateAvatar: (url: string | null, idx: number) => void;
   onTogglePrivacy: (k: keyof PrivacySettings) => void;
   onOpenFriends: () => void;
   onOpenThemeSheet: () => void;
@@ -35,6 +44,7 @@ export function PulseTab({
 }) {
   const L = TXT[lang];
   const ar = lang === 'ar';
+  const [urlInput, setUrlInput] = useState(photoUrl || '');
   const max = Math.max(4, ...stats.weekHours);
   const H = 96;
   const hrs = Math.floor(stats.todayMinutes / 60);
@@ -49,6 +59,19 @@ export function PulseTab({
     ['studyBuddy', L.t3, L.d3],
     ['autoMuteChat', L.t4, L.d4],
   ];
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setUrlInput(reader.result);
+        onUpdateAvatar(reader.result, avatarIdx);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   return (
     <div>
@@ -76,7 +99,7 @@ export function PulseTab({
         </div>
       </div>
 
-      <h1 className="font-ed text-[26px] font-semibold leading-tight mt-3 mb-0">{L.pulseTitle}</h1>
+      <h1 className="font-ed text-[25px] font-semibold leading-tight mt-3 mb-0">{L.pulseTitle}</h1>
 
       <div className="grid grid-cols-2 gap-2.5 mt-4">
         <div className="card-panel col-span-2 p-4 rounded-2xl flex items-baseline justify-between">
@@ -84,7 +107,7 @@ export function PulseTab({
             <div className="font-mono-ed text-[10.5px] uppercase" style={{ color: 'var(--muted)' }}>
               {L.today}
             </div>
-            <div dir="ltr" className="font-ed text-[36px] leading-none mt-1 text-start">
+            <div dir="ltr" className="font-ed text-[34px] leading-none mt-1 text-start">
               {todayLabel}
             </div>
           </div>
@@ -131,7 +154,7 @@ export function PulseTab({
                   <div
                     className="bar-grow w-full max-w-[22px] rounded-t-md"
                     style={{
-                      height: `${Math.round((v / max) * H)}px`,
+                      height: `${Math.max(4, Math.round((v / max) * H))}px`,
                       background: today ? 'var(--a1)' : 'var(--surface-2)',
                       border: `1px solid ${today ? 'var(--a1)' : 'var(--line)'}`,
                     }}
@@ -145,6 +168,64 @@ export function PulseTab({
           </div>
         </div>
       </div>
+
+      {/* Real Profile Photo Upload / URL & Character Avatar Picker */}
+      <section className="card-panel mt-4 p-4 rounded-2xl">
+        <div className="flex items-center gap-3">
+          <div className="w-12 h-12 rounded-full overflow-hidden shrink-0" style={{ border: '2px solid var(--a1)' }}>
+            <UserAvatar photoUrl={photoUrl} name={userName} avatarIdx={avatarIdx} size={48} mood="focus" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="font-ed text-base font-bold m-0 truncate">{L.profilePhotoTitle}</h2>
+            <div className="text-[11px] truncate" style={{ color: 'var(--muted)' }}>
+              {userName || (isGuest ? L.guestBadge : L.you)}
+            </div>
+          </div>
+          <label className="primary-btn h-8 px-3 rounded-xl text-[11px] font-bold inline-flex items-center cursor-pointer shrink-0">
+            <span>{L.uploadPhotoBtn}</span>
+            <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
+          </label>
+        </div>
+
+        <div className="flex gap-2 mt-3">
+          <input
+            type="url"
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            placeholder={L.photoUrlPh}
+            className="flex-1 h-9 rounded-xl px-3 text-xs"
+            style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
+          />
+          <button
+            type="button"
+            onClick={() => onUpdateAvatar(urlInput.trim() || null, avatarIdx)}
+            className="card-panel press h-9 px-3 rounded-xl text-[11px] font-bold cursor-pointer"
+            style={{ color: 'var(--a2)', borderColor: 'var(--a1)' }}
+          >
+            {L.savePhotoBtn}
+          </button>
+        </div>
+
+        <div className="flex items-center justify-center gap-2.5 mt-3">
+          {AVATAR_PRESETS.map((av, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => {
+                setUrlInput('');
+                onUpdateAvatar(null, idx);
+              }}
+              className="press w-11 h-11 rounded-full p-0 overflow-hidden cursor-pointer bg-transparent"
+              style={{
+                border: `2px solid ${!photoUrl && avatarIdx === idx ? 'var(--a1)' : 'var(--line)'}`,
+                boxShadow: !photoUrl && avatarIdx === idx ? '0 0 14px var(--halo)' : 'none',
+              }}
+            >
+              <AvatarSVG look={av} size={44} mood="focus" />
+            </button>
+          ))}
+        </div>
+      </section>
 
       {/* Privacy & Auto-Mute Room Chat */}
       <section className="card-panel mt-4 p-4 rounded-2xl">
