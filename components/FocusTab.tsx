@@ -44,6 +44,7 @@ export function FocusTab({
   goalPercent,
   streakDays,
   isGuest,
+  isAdmin,
   activeRoomName,
   activeTask,
   activeSkill,
@@ -53,6 +54,7 @@ export function FocusTab({
   onOpenThemeSheet,
   onToggleLang,
   onGoTasks,
+  onGoPulse,
   onSwitchTask,
   onWatchLesson,
   onCloseMiniPlayer,
@@ -79,6 +81,7 @@ export function FocusTab({
   goalPercent: number;
   streakDays: number;
   isGuest: boolean;
+  isAdmin: boolean;
   activeRoomName: string | null;
   activeTask: TaskItem | null;
   activeSkill: string | null;
@@ -88,6 +91,7 @@ export function FocusTab({
   onOpenThemeSheet: () => void;
   onToggleLang: () => void;
   onGoTasks: () => void;
+  onGoPulse: () => void;
   onSwitchTask: () => void;
   onWatchLesson: (lesson: MiniPlayerLesson) => void;
   onCloseMiniPlayer: () => void;
@@ -217,9 +221,20 @@ export function FocusTab({
               <span className="font-fun text-[15px] font-bold leading-none truncate" dir="ltr">
                 Focuzzz
               </span>
-              <span className="text-[9px] px-1.5 py-0.5 rounded-full font-semibold" style={{ background: 'var(--surface-2)', color: 'var(--muted)' }}>
-                {isGuest ? L.guestBadge : L.signedInBadge}
-              </span>
+              {isAdmin && !isGuest ? (
+                <button
+                  type="button"
+                  onClick={onGoPulse}
+                  className="press text-[9px] px-1.5 py-0.5 rounded-full font-bold border-0 cursor-pointer"
+                  style={{ background: 'var(--a1)', color: 'var(--on-a1)' }}
+                >
+                  ADMIN
+                </button>
+              ) : (
+                <span className="text-[9px] px-1.5 py-0.5 rounded-full font-semibold" style={{ background: 'var(--surface-2)', color: 'var(--muted)' }}>
+                  {isGuest ? L.guestBadge : L.signedInBadge}
+                </span>
+              )}
             </div>
             <span
               className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded-full font-mono-ed text-[10px] font-bold"

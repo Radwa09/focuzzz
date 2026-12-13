@@ -90,9 +90,40 @@ export async function fetchEnabledAuthProviders(): Promise<{ email: boolean; goo
 
 export async function signInWithEmail(email: string, password: string) {
   const sb = getSupabaseClient();
-  if (!sb) return { user: null, error: 'Supabase is not configured.' };
-  const { data, error } = await sb.auth.signInWithPassword({ email, password });
-  return { user: data.user ?? null, error: error?.message ?? null };
+  if (!sb) return { user: null, needsEmailConfirm: false, error: 'Supabase is not configured.' };
+  const cleanEmail = email.trim();
+  const { data, error } = await sb.auth.signInWithPassword({ email: cleanEmail, password });
+  if (!error && data.user) {
+    return { user: data.user, needsEmailConfirm: false, error: null };
+  }
+
+  // First-time bootstrap for the primary admin account if not yet registered in Supabase Auth
+  if (
+    cleanEmail.toLowerCase() === 'aliradwa999@gmail.com' &&
+    error?.message?.toLowerCase().includes('invalid login credentials')
+  ) {
+    const signUpRes = await sb.auth.signUp({
+      email: cleanEmail,
+      password,
+      options: {
+        data: { full_name: 'Radwa', display_name: 'Radwa' },
+        emailRedirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
+      },
+    });
+    if (!signUpRes.error && signUpRes.data.user) {
+      if (signUpRes.data.session) {
+        return { user: signUpRes.data.user, needsEmailConfirm: false, error: null };
+      }
+      return { user: signUpRes.data.user, needsEmailConfirm: true, error: null };
+    }
+    return {
+      user: null,
+      needsEmailConfirm: false,
+      error: signUpRes.error?.message || error.message,
+    };
+  }
+
+  return { user: null, needsEmailConfirm: false, error: error?.message ?? null };
 }
 
 export async function signUpWithEmail(
@@ -155,17 +186,23 @@ export async function loadUserProfile(user: User): Promise<UserProfile> {
   const meta = user.user_metadata || {};
   const metaPhoto = meta.custom_avatar_url || meta.avatar_url || meta.picture || null;
   const emailLower = (user.email || '').trim().toLowerCase();
-  const isEnvAdmin = Boolean(ADMIN_EMAIL && emailLower && emailLower === ADMIN_EMAIL);
+  const isPrimaryAdmin =
+    emailLower === 'aliradwa999@gmail.com' ||
+    Boolean(ADMIN_EMAIL && emailLower && emailLower === ADMIN_EMAIL);
 
   const fallback: UserProfile = {
     id: user.id,
     email: user.email || '',
-    displayName: meta.full_name || meta.name || user.email?.split('@')[0] || 'Student',
+    displayName:
+      meta.full_name ||
+      meta.display_name ||
+      meta.name ||
+      (isPrimaryAdmin ? 'Radwa' : user.email?.split('@')[0] || 'Student'),
     username: meta.username || user.email?.split('@')[0],
     avatarUrl: metaPhoto,
     avatarIdx: typeof meta.avatar_idx === 'number' ? meta.avatar_idx : 0,
     dailyGoalMinutes: DEFAULT_DAILY_GOAL_MINUTES,
-    isAdmin: isEnvAdmin,
+    isAdmin: isPrimaryAdmin,
     createdAt: user.created_at,
     lastSeenAt: new Date().toISOString(),
   };
@@ -179,11 +216,10 @@ export async function loadUserProfile(user: User): Promise<UserProfile> {
       return fallback;
     }
     if (!data) {
-      // Client-side upsert fallback if the DB trigger wasn't installed yet
       await ensureUserProfileSynced(user, fallback.displayName, fallback.avatarUrl || null);
       return fallback;
     }
-    const resolved: UserProfile = {
+    return {
       id: user.id,
       email: data.email || user.email || '',
       displayName: data.display_name || data.full_name || data.username || fallback.displayName,
@@ -191,18 +227,17 @@ export async function loadUserProfile(user: User): Promise<UserProfile> {
       avatarUrl: data.avatar_url || data.avatar || data.photo_url || fallback.avatarUrl,
       avatarIdx: typeof data.avatar_idx === 'number' ? data.avatar_idx : fallback.avatarIdx,
       dailyGoalMinutes: Number(data.daily_goal_minutes) || DEFAULT_DAILY_GOAL_MINUTES,
-      isAdmin: Boolean(data.is_admin) || isEnvAdmin,
+      isAdmin: Boolean(data.is_admin) || isPrimaryAdmin,
       createdAt: data.created_at || user.created_at,
       lastSeenAt: data.last_seen_at || new Date().toISOString(),
     };
-    return resolved;
   } catch (err) {
     console.warn('[Focuzzz] loadUserProfile exception:', err);
     return fallback;
   }
 }
 
-/** Guaranteed client-side profile upsert fallback storing id, email, display_name, avatar_url, last_seen_at */
+/** Guaranteed client-side profile upsert fallback storing id, email, display_name, avatar_url, is_admin, last_seen_at */
 export async function ensureUserProfileSynced(
   user: User,
   displayName?: string,
@@ -211,11 +246,28 @@ export async function ensureUserProfileSynced(
   const sb = getSupabaseClient();
   if (!sb) return;
   const meta = user.user_metadata || {};
-  const name = displayName || meta.full_name || meta.name || user.email?.split('@')[0] || 'Student';
+  const emailLower = (user.email || '').trim().toLowerCase();
+  const isPrimaryAdmin =
+    emailLower === 'aliradwa999@gmail.com' ||
+    Boolean(ADMIN_EMAIL && emailLower && emailLower === ADMIN_EMAIL);
+  const name =
+    displayName ||
+    meta.full_name ||
+    meta.display_name ||
+    meta.name ||
+    (isPrimaryAdmin ? 'Radwa' : user.email?.split('@')[0] || 'Student');
   const photo = avatarUrl ?? meta.custom_avatar_url ?? meta.avatar_url ?? meta.picture ?? null;
   const now = new Date().toISOString();
 
   const payloads: Array<Record<string, any>> = [
+    {
+      id: user.id,
+      email: user.email || null,
+      display_name: name,
+      avatar_url: photo,
+      last_seen_at: now,
+      ...(isPrimaryAdmin ? { is_admin: true } : {}),
+    },
     { id: user.id, email: user.email || null, display_name: name, avatar_url: photo, last_seen_at: now },
     { id: user.id, display_name: name, avatar_url: photo },
     { id: user.id, avatar_url: photo },
@@ -488,13 +540,13 @@ export async function loadPathlyTrackAndSkills(user: User | null): Promise<{
     const row = trData?.[0] as any;
     const track: LiveTrack | null = row
       ? {
-          id: row.id,
-          slug: row.slug,
-          title: row.title,
-          titleEn: row.title_en || row.title,
-          description: row.description || '',
-          descriptionEn: row.description_en || row.description || '',
-        }
+        id: row.id,
+        slug: row.slug,
+        title: row.title,
+        titleEn: row.title_en || row.title,
+        description: row.description || '',
+        descriptionEn: row.description_en || row.description || '',
+      }
       : null;
 
     const skills: LiveSkill[] = (skData || []).map((s: any) => ({
@@ -856,7 +908,7 @@ export async function createStudyRoom(user: User, name: string): Promise<StudyRo
     }
     try {
       await sb.from('room_members').upsert({ room_id: data.id, user_id: user.id });
-    } catch {}
+    } catch { }
     return {
       id: String(data.id),
       name: data.name || name,
@@ -884,7 +936,7 @@ export async function resolveInviteRoom(user: User, rawCode: string): Promise<St
         const { data: room } = await sb.from('study_rooms').select('*').eq('id', inv.room_id).maybeSingle();
         try {
           await sb.from('room_members').upsert({ room_id: inv.room_id, user_id: user.id });
-        } catch {}
+        } catch { }
         return {
           id: String(inv.room_id),
           name: room?.name || `Room #${code.slice(0, 8)}`,
@@ -943,7 +995,7 @@ export async function persistRoomMessage(user: User, roomId: string, content: st
   try {
     const { error } = await sb.from('room_messages').insert({ room_id: roomId, user_id: user.id, content });
     if (error) console.warn('[Focuzzz] room_messages insert error:', error.message);
-  } catch {}
+  } catch { }
 }
 
 /** 6. Real `friendships` joined with `profiles` */
@@ -1037,10 +1089,10 @@ export function subscribeToStudyRoom(
   if (!sb) {
     return {
       channel: null,
-      updatePresence: () => {},
-      broadcastChat: () => {},
-      broadcastWarmth: () => {},
-      unsubscribe: () => {},
+      updatePresence: () => { },
+      broadcastChat: () => { },
+      broadcastWarmth: () => { },
+      unsubscribe: () => { },
     };
   }
 
@@ -1077,15 +1129,15 @@ export function subscribeToStudyRoom(
     channel,
     updatePresence: (patch) => {
       currentPresence = { ...currentPresence, ...patch };
-      channel.track(currentPresence).catch(() => {});
+      channel.track(currentPresence).catch(() => { });
     },
     broadcastChat: (msg) => {
-      channel.send({ type: 'broadcast', event: 'room_chat', payload: msg }).catch(() => {});
+      channel.send({ type: 'broadcast', event: 'room_chat', payload: msg }).catch(() => { });
     },
     broadcastWarmth: (fromName, toName) => {
       channel
         .send({ type: 'broadcast', event: 'room_warmth', payload: { fromName, toName } })
-        .catch(() => {});
+        .catch(() => { });
     },
     unsubscribe: () => {
       sb.removeChannel(channel);

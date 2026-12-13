@@ -1,10 +1,10 @@
 -- ============================================================================
--- Focuzzz / Pathly: Guaranteed Profile Sync, Active Heartbeat & Admin Co-Study Monitor
--- Run this script once in your Supabase SQL Editor:
+-- Focuzzz / Pathly: Idempotent Admin Provisioning, Profile Sync & Co-Study Logs
+-- Run once in your Supabase SQL Editor:
 -- https://supabase.com/dashboard/project/jmlywnencedbherpyayr/sql/new
 -- ============================================================================
 
--- 1. Ensure `public.profiles` has all required tracking & admin columns
+-- 1. Ensure `public.profiles` has tracking & admin columns
 alter table public.profiles
   add column if not exists email text,
   add column if not exists display_name text,
@@ -13,12 +13,24 @@ alter table public.profiles
   add column if not exists created_at timestamptz not null default now(),
   add column if not exists last_seen_at timestamptz not null default now();
 
--- Grant admin flag to the owner account (update email if needed)
-update public.profiles
-set is_admin = true
-where lower(email) = lower('aliradwa999@gmail.com');
+-- 2. Idempotently find aliradwa999@gmail.com in auth.users and upsert into public.profiles with is_admin = true
+insert into public.profiles (id, email, display_name, is_admin, created_at, last_seen_at)
+select
+  u.id,
+  u.email,
+  coalesce(nullif(u.raw_user_meta_data ->> 'display_name', ''), nullif(u.raw_user_meta_data ->> 'full_name', ''), 'Radwa'),
+  true,
+  coalesce(u.created_at, now()),
+  now()
+from auth.users u
+where lower(u.email) = lower('aliradwa999@gmail.com')
+on conflict (id) do update set
+  email = excluded.email,
+  display_name = coalesce(nullif(public.profiles.display_name, ''), 'Radwa'),
+  is_admin = true,
+  last_seen_at = now();
 
--- 2. Create `public.activity_logs` for sign-ups, logins, room co-study joins & completed focus sessions
+-- 3. Create `public.activity_logs` for sign-ups, logins, room co-study joins & completed focus sessions
 create table if not exists public.activity_logs (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -45,7 +57,7 @@ create table if not exists public.activity_logs (
 create index if not exists idx_activity_logs_created_at on public.activity_logs (created_at desc);
 create index if not exists idx_activity_logs_user_id on public.activity_logs (user_id);
 
--- 3. Automatic Postgres Trigger on `auth.users` insert -> guarantees `profiles` row + `user_signed_up` log
+-- 4. Postgres Trigger on `auth.users` insert -> guarantees `profiles` row + `user_signed_up` log
 create or replace function public.handle_new_focuzzz_user()
 returns trigger
 language plpgsql
@@ -55,11 +67,14 @@ as $$
 declare
   v_name text;
   v_avatar text;
+  v_admin boolean;
 begin
+  v_admin := lower(coalesce(new.email, '')) = lower('aliradwa999@gmail.com');
   v_name := coalesce(
-    new.raw_user_meta_data ->> 'full_name',
-    new.raw_user_meta_data ->> 'name',
-    split_part(coalesce(new.email, ''), '@', 1),
+    nullif(new.raw_user_meta_data ->> 'display_name', ''),
+    nullif(new.raw_user_meta_data ->> 'full_name', ''),
+    nullif(new.raw_user_meta_data ->> 'name', ''),
+    case when v_admin then 'Radwa' else split_part(coalesce(new.email, ''), '@', 1) end,
     'Student'
   );
   v_avatar := coalesce(
@@ -68,12 +83,13 @@ begin
     new.raw_user_meta_data ->> 'picture'
   );
 
-  insert into public.profiles (id, email, display_name, avatar_url, created_at, last_seen_at)
-  values (new.id, new.email, v_name, v_avatar, now(), now())
+  insert into public.profiles (id, email, display_name, avatar_url, is_admin, created_at, last_seen_at)
+  values (new.id, new.email, v_name, v_avatar, v_admin, now(), now())
   on conflict (id) do update set
     email = coalesce(excluded.email, public.profiles.email),
     display_name = coalesce(nullif(public.profiles.display_name, ''), excluded.display_name),
     avatar_url = coalesce(public.profiles.avatar_url, excluded.avatar_url),
+    is_admin = public.profiles.is_admin or excluded.is_admin,
     last_seen_at = now();
 
   insert into public.activity_logs (user_id, user_name, user_email, user_avatar_url, event_type)
@@ -88,10 +104,9 @@ create trigger on_auth_user_created_focuzzz
   after insert on auth.users
   for each row execute function public.handle_new_focuzzz_user();
 
--- 4. Row Level Security (RLS) Policies
+-- 5. Strict Admin-Only Row Level Security (RLS) Policies
 alter table public.activity_logs enable row level security;
 
--- Helper function to check admin safely without recursive RLS issues
 create or replace function public.is_focuzzz_admin()
 returns boolean
 language sql
@@ -103,12 +118,11 @@ as $$
     select 1
     from public.profiles
     where id = auth.uid()
-      and (is_admin = true or lower(email) = lower('aliradwa999@gmail.com'))
+      and is_admin = true
   )
   or lower(coalesce(auth.jwt() ->> 'email', '')) = lower('aliradwa999@gmail.com');
 $$;
 
--- Users can insert their own activity events
 drop policy if exists "Users insert own activity logs" on public.activity_logs;
 create policy "Users insert own activity logs"
   on public.activity_logs
@@ -116,7 +130,6 @@ create policy "Users insert own activity logs"
   to authenticated
   with check (auth.uid() = user_id);
 
--- Users can view their own logs; Admins can view ALL logs
 drop policy if exists "Users or admins read activity logs" on public.activity_logs;
 create policy "Users or admins read activity logs"
   on public.activity_logs
@@ -124,7 +137,6 @@ create policy "Users or admins read activity logs"
   to authenticated
   using (auth.uid() = user_id or public.is_focuzzz_admin());
 
--- Allow admins to read all profiles for the Admin Activity Monitor
 drop policy if exists "Admins can read all profiles" on public.profiles;
 create policy "Admins can read all profiles"
   on public.profiles
@@ -132,7 +144,6 @@ create policy "Admins can read all profiles"
   to authenticated
   using (auth.uid() = id or public.is_focuzzz_admin());
 
--- Allow authenticated users to upsert/update their own profile heartbeat & avatar
 drop policy if exists "Users upsert own profile" on public.profiles;
 create policy "Users upsert own profile"
   on public.profiles
@@ -148,5 +159,28 @@ create policy "Users update own profile"
   using (auth.uid() = id)
   with check (auth.uid() = id);
 
--- Enable Realtime on activity_logs & profiles for live Admin Monitor updates
-alter publication supabase_realtime add table public.activity_logs;
+drop policy if exists "Admins can read all study_rooms" on public.study_rooms;
+create policy "Admins can read all study_rooms"
+  on public.study_rooms
+  for select
+  to authenticated
+  using (public.is_focuzzz_admin());
+
+drop policy if exists "Admins can read all study_sessions" on public.study_sessions;
+create policy "Admins can read all study_sessions"
+  on public.study_sessions
+  for select
+  to authenticated
+  using (auth.uid() = user_id or public.is_focuzzz_admin());
+
+-- 6. Enable Realtime on activity_logs for live Admin Monitor updates
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'activity_logs'
+  ) then
+    alter publication supabase_realtime add table public.activity_logs;
+  end if;
+end $$;
+

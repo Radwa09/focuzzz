@@ -201,7 +201,6 @@ export function FocuzzzApp() {
     setSessions(sess);
     setTasks(syncedTasks);
 
-    // Log `user_logged_in` once per browser session for this user
     if (loggedLoginRef.current !== u.id) {
       loggedLoginRef.current = u.id;
       logActivityEvent(u, {
@@ -315,7 +314,6 @@ export function FocuzzzApp() {
       {
         onPresenceSync: (peers) => {
           setLivePeers(peers);
-          // Log `room_joined` with a snapshot of who else is currently in this room!
           const joinKey = `${supaUser.id}:${activeRoom.id}`;
           if (loggedRoomJoinRef.current !== joinKey && peers.length > 0) {
             loggedRoomJoinRef.current = joinKey;
@@ -650,6 +648,7 @@ export function FocuzzzApp() {
                   goalPercent={focusStats.goalPercent}
                   streakDays={focusStats.streakDays}
                   isGuest={isGuest}
+                  isAdmin={isAdmin}
                   activeRoomName={activeRoom?.name || null}
                   activeTask={activeTask}
                   activeSkill={activeSkill}
@@ -659,6 +658,7 @@ export function FocuzzzApp() {
                   onOpenThemeSheet={() => setThemeSheetOpen(true)}
                   onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
                   onGoTasks={() => setTab('tasks')}
+                  onGoPulse={() => setTab('pulse')}
                   onSwitchTask={() => {
                     setRun(false);
                     setStopped(false);
@@ -970,7 +970,7 @@ export function FocuzzzApp() {
             if (res.ok) loadRealFriends(supaUser).then(setFriends);
           }}
           onCopyFriendCode={() => {
-            navigator.clipboard?.writeText(myFriendCode).catch(() => {});
+            navigator.clipboard?.writeText(myFriendCode).catch(() => { });
           }}
           onJoinRoom={(room) => {
             setActiveRoom(room);

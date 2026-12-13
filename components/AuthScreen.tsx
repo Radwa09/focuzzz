@@ -80,6 +80,8 @@ export function AuthScreen({
       setLoading(false);
       if (res.error) {
         setErrorMsg(res.error);
+      } else if (res.needsEmailConfirm) {
+        setInfoMsg(L.authConfirmEmail);
       } else if (res.user) {
         onAuthSuccess(res.user);
       }
@@ -204,6 +206,8 @@ export function AuthScreen({
         <input
           id="auth-email"
           type="email"
+          required
+          autoComplete="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder={L.emailPh}
@@ -213,6 +217,8 @@ export function AuthScreen({
         <input
           id="auth-pass"
           type="password"
+          required
+          autoComplete={isSignup ? 'new-password' : 'current-password'}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           placeholder={L.passPh}

@@ -24,7 +24,7 @@ function isRecentlyActive(iso?: string): boolean {
 
 export function AdminMonitor({ lang }: { lang: LangKey }) {
   const ar = lang === 'ar';
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const [subTab, setSubTab] = useState<'feed' | 'users'>('feed');
   const [loading, setLoading] = useState(false);
   const [users, setUsers] = useState<AdminUserSummary[]>([]);
@@ -117,7 +117,6 @@ export function AdminMonitor({ lang }: { lang: LangKey }) {
 
       {open && (
         <div className="px-4 pb-4 pt-1" style={{ borderTop: '1px solid var(--line)' }}>
-          {/* Summary Counters + Refresh */}
           <div className="flex items-center justify-between gap-2 mt-2.5">
             <div className="flex items-center gap-2 font-sans tabular-nums text-[11px]">
               <span className="px-2.5 py-1 rounded-full font-bold" style={{ background: 'var(--soft)', color: 'var(--ink)' }}>
@@ -141,7 +140,6 @@ export function AdminMonitor({ lang }: { lang: LangKey }) {
             </button>
           </div>
 
-          {/* Sub-Tabs: Co-Study Feed vs Registered Users */}
           <div className="grid grid-cols-2 gap-1.5 mt-3 p-1 rounded-xl" style={{ background: 'var(--bg)' }}>
             <button
               type="button"
@@ -230,7 +228,10 @@ export function AdminMonitor({ lang }: { lang: LangKey }) {
                       style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-9 h-9 rounded-full overflow-hidden shrink-0" style={{ border: `1.5px solid ${online ? '#38BDF8' : 'var(--line)'}` }}>
+                        <span
+                          className="w-9 h-9 rounded-full overflow-hidden shrink-0"
+                          style={{ border: `1.5px solid ${online ? '#38BDF8' : 'var(--line)'}` }}
+                        >
                           <UserAvatar photoUrl={u.avatarUrl} name={u.displayName} avatarIdx={u.avatarIdx} size={36} mood="focus" />
                         </span>
                         <div className="min-w-0">

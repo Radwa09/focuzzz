@@ -11,7 +11,9 @@ export const SUPABASE_KEY =
 export const PATHLY_APP_ORIGIN =
   process.env.NEXT_PUBLIC_PATHLY_APP_ORIGIN || 'https://pathly-sandy.vercel.app';
 
-export const ADMIN_EMAIL = (process.env.NEXT_PUBLIC_ADMIN_EMAIL || '').trim().toLowerCase();
+export const ADMIN_EMAIL = (process.env.NEXT_PUBLIC_ADMIN_EMAIL || 'aliradwa999@gmail.com')
+  .trim()
+  .toLowerCase();
 
 export const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_KEY);
 

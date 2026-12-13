@@ -382,7 +382,7 @@ export function PulseTab({
         </div>
       </section>
 
-      {/* Private Admin Activity Monitor — STRICTLY visible ONLY to Admin account */}
+      {/* Private Admin Activity Monitor — strictly visible ONLY when authenticated as Admin */}
       {isAdmin && !isGuest && <AdminMonitor lang={lang} />}
 
       <WebCalloutCard text={L.webBannerText} btnLabel={L.webBannerBtn} onOpen={onOpenWebsite} />
