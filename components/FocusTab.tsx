@@ -461,8 +461,8 @@ export function FocusTab({
         </div>
       )}
 
-      {/* Ambient Mood Pills */}
-      <div className="fo-dim flex items-center justify-center gap-1.5 mt-4 flex-wrap">
+      {/* Ambient Mood Pills — Clean Balanced 2x2 Grid */}
+      <div className="fo-dim grid grid-cols-2 gap-2 mt-4">
         {MOODS.map((m) => {
           const on = m.k === mood;
           return (
@@ -470,17 +470,17 @@ export function FocusTab({
               key={m.k}
               type="button"
               onClick={() => onSelectMood(m.k)}
-              className="press h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+              className="press h-9 px-3 rounded-xl text-[11.5px] font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
               style={{
-                background: on ? 'var(--surface-2)' : 'transparent',
+                background: on ? 'var(--surface-2)' : 'var(--surface)',
                 border: `1px solid ${on ? 'var(--line-strong)' : 'var(--line)'}`,
                 color: on ? 'var(--ink)' : 'var(--muted)',
               }}
             >
-              <span className="w-1.5 h-1.5 rounded-full" style={{ background: m.col }} />
-              <span>{m[lang]}</span>
+              <span className="w-2 h-2 rounded-full shrink-0" style={{ background: m.col }} />
+              <span className="truncate">{m[lang]}</span>
               {on && lofi && (
-                <span className="inline-flex items-end gap-[1.5px] h-2">
+                <span className="inline-flex items-end gap-[1.5px] h-2.5 shrink-0">
                   <span className="w-[1.5px] h-full bg-current origin-bottom" style={{ animation: 'eqWave .7s ease-in-out infinite alternate' }} />
                   <span className="w-[1.5px] h-full bg-current origin-bottom" style={{ animation: 'eqWave .9s -.3s ease-in-out infinite alternate' }} />
                 </span>

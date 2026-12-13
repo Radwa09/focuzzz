@@ -240,10 +240,22 @@ export function FocuzzzApp() {
   ];
 
   return (
-    <div className={`pwa-shell relative flex flex-col ${run && tab === 'focus' ? 'sanctuary' : ''}`}>
-      {/* Top Drop-Down Dynamic Notification Banner */}
-      {topBanner && (
-        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-24px)] max-w-[420px]">
+    <div className="pwa-stage">
+      <div className={`pwa-shell flex flex-col ${run && tab === 'focus' ? 'sanctuary' : ''}`}>
+        {/* Subtle Desktop-Only Top Dynamic Island / Status Bar */}
+        <div className="hidden md:flex items-center justify-between px-7 pt-3 pb-1 shrink-0 select-none" aria-hidden="true">
+          <span className="font-mono-ed text-[11px] font-semibold" style={{ color: 'var(--ink)' }}>
+            9:41
+          </span>
+          <div className="w-[96px] h-[24px] rounded-full bg-black/90 border border-white/10" />
+          <div className="flex items-center gap-1.5 opacity-80">
+            <span className="w-3.5 h-2 rounded-[2px] border border-current inline-block" />
+          </div>
+        </div>
+
+        {/* Top Drop-Down Dynamic Notification Banner */}
+        {topBanner && (
+          <div className="absolute top-3 md:top-11 left-3 right-3 z-40">
           <div
             className="card-panel anim-banner px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-2.5"
             style={{ borderColor: 'var(--a1)', boxShadow: '0 14px 40px rgba(0,0,0,0.55), 0 0 24px var(--halo)' }}
@@ -274,23 +286,25 @@ export function FocuzzzApp() {
       )}
 
       {auth !== 'app' ? (
-        <AuthScreen
-          lang={lang}
-          theme={theme}
-          userName={userName}
-          avatarIdx={avatarIdx}
-          onPickAvatar={(idx) => {
-            setAvatarIdx(idx);
-            saveStore('av', idx);
-          }}
-          onOpenThemeSheet={() => setThemeSheetOpen(true)}
-          onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
-          onEnterApp={handleEnterApp}
-          onOpenWebsite={() => showToast(L.webBannerToast)}
-        />
+        <div className="flex-1 overflow-y-auto no-scrollbar">
+          <AuthScreen
+            lang={lang}
+            theme={theme}
+            userName={userName}
+            avatarIdx={avatarIdx}
+            onPickAvatar={(idx) => {
+              setAvatarIdx(idx);
+              saveStore('av', idx);
+            }}
+            onOpenThemeSheet={() => setThemeSheetOpen(true)}
+            onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
+            onEnterApp={handleEnterApp}
+            onOpenWebsite={() => showToast(L.webBannerToast)}
+          />
+        </div>
       ) : (
         <>
-          <main className="flex-1 px-4 pt-4 pb-28 overflow-y-auto no-scrollbar">
+          <main className="flex-1 px-4 pt-3 pb-32 overflow-y-auto no-scrollbar">
             {tab === 'focus' && (
               <FocusTab
                 lang={lang}
@@ -472,10 +486,10 @@ export function FocuzzzApp() {
             )}
           </main>
 
-          {/* Fixed Bottom 5-Tab Navigation Bar */}
+          {/* Floating Bottom 5-Tab Navigation Bar (Pinned inside Mobile App Shell) */}
           <nav
             aria-label="Primary"
-            className="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 w-[calc(100%-24px)] max-w-[424px] p-1.5 rounded-[22px] flex items-center gap-1"
+            className="absolute bottom-3 left-3 right-3 z-30 p-1.5 rounded-[22px] flex items-center gap-1"
             style={{
               background: 'var(--surface)',
               border: '1px solid var(--line-strong)',
@@ -590,7 +604,7 @@ export function FocuzzzApp() {
 
       {/* Toast Pill */}
       {toast && (
-        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none">
+        <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-50 pointer-events-none">
           <div
             className="card-panel anim-up px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap"
             style={{ borderColor: 'var(--a1)', boxShadow: '0 10px 30px rgba(0,0,0,0.5)' }}
@@ -599,6 +613,7 @@ export function FocuzzzApp() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

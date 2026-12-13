@@ -100,12 +100,12 @@ export function Modals({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
+    <div className="absolute inset-0 z-50 flex items-end justify-center">
       <button
         type="button"
         onClick={onCloseAll}
         aria-label="Close modal"
-        className="fixed inset-0 bg-black/70 backdrop-blur-sm border-0 cursor-pointer"
+        className="absolute inset-0 bg-black/70 backdrop-blur-sm border-0 cursor-pointer"
       />
 
       {/* 1. Perforated Café/Cinema Ticket Session Receipt */}

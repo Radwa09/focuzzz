@@ -107,7 +107,7 @@ body {
 
 [dir='rtl'] body,
 [dir='rtl'] {
-  font-family: 'IBM Plex Sans Arabic', 'Inter', system-ui, sans-serif;
+  font-family: 'Cairo', 'IBM Plex Sans Arabic', 'Inter', system-ui, sans-serif;
 }
 
 [dir='rtl'] * {
@@ -115,10 +115,13 @@ body {
 }
 
 .font-ed {
-  font-family: 'Cormorant Garamond', 'Reem Kufi', Georgia, serif;
+  font-family: 'Cormorant Garamond', Georgia, serif;
+}
+[dir='rtl'] .font-ed {
+  font-family: 'Cairo', 'IBM Plex Sans Arabic', sans-serif;
 }
 .font-fun {
-  font-family: 'Fredoka', 'Baloo Bhaijaan 2', sans-serif;
+  font-family: 'Fredoka', 'Cairo', 'Baloo Bhaijaan 2', sans-serif;
 }
 .font-mono-ed {
   font-family: 'IBM Plex Mono', ui-monospace, monospace;
@@ -127,21 +130,38 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Native Responsive PWA App Container (NO Phone Mockup Bezel) */
-.pwa-shell {
-  width: 100%;
+/* Adaptive Mobile App Frame: Edge-to-edge 100dvh on mobile (<768px), floating 393x852px Phone Shell on desktop (md+) */
+.pwa-stage {
   min-height: 100dvh;
-  background: radial-gradient(circle at 50% 0%, var(--bg2) 0%, var(--bg) 56%);
-  transition: background 0.45s ease;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-@media (min-width: 640px) {
+.pwa-shell {
+  width: 100%;
+  height: 100dvh;
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 0%, var(--bg2) 0%, var(--bg) 56%);
+  transition: background 0.45s ease, box-shadow 0.45s ease;
+}
+
+@media (min-width: 768px) {
+  .pwa-stage {
+    padding: 18px;
+  }
   .pwa-shell {
-    max-width: 448px;
-    margin: 0 auto;
-    border-left: 1px solid var(--line);
-    border-right: 1px solid var(--line);
-    box-shadow: 0 0 80px rgba(0, 0, 0, 0.55);
+    width: 393px;
+    height: min(852px, calc(100dvh - 36px));
+    border-radius: 44px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow:
+      0 0 0 8px rgba(18, 18, 24, 0.92),
+      0 0 0 9.5px rgba(255, 255, 255, 0.1),
+      0 32px 90px rgba(0, 0, 0, 0.78),
+      0 0 70px var(--halo);
   }
 }
 
