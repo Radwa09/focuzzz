@@ -270,3 +270,4 @@ export function AdminMonitor({ lang }: { lang: LangKey }) {
     </section>
   );
 }
+

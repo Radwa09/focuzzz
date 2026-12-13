@@ -1,13 +1,28 @@
 {
+  "id": "/",
   "name": "Focuzzz — Cozy Social Study Sanctuary",
   "short_name": "Focuzzz",
   "description": "Your cozy midnight sanctuary to focus, study with Arabic YouTube courses, and join live study rooms.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#09090B",
   "theme_color": "#09090B",
+  "categories": ["education", "productivity"],
   "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
     {
       "src": "/icon.svg",
       "sizes": "any",

@@ -239,8 +239,8 @@ export function PulseTab({
               {isGuest
                 ? `${L.guestBadge} · ${L.signInRequiredBadge}`
                 : userEmail
-                ? `${userName} (${userEmail})`
-                : userName || L.signedInBadge}
+                  ? `${userName} (${userEmail})`
+                  : userName || L.signedInBadge}
             </div>
           </div>
           {isGuest ? (
