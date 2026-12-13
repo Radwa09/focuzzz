@@ -1,10 +1,16 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { User } from '@supabase/supabase-js';
 import { THEMES, TXT } from '@/data/i18n';
 import { AVATAR_PRESETS } from '@/data/rooms';
-import { signInWithEmail, signInWithGoogle, signUpWithEmail } from '@/lib/focuzzzBackend';
+import {
+  fetchEnabledAuthProviders,
+  signInWithEmail,
+  signInWithGoogle,
+  signInWithMagicLink,
+  signUpWithEmail,
+} from '@/lib/focuzzzBackend';
 import { LangKey, ThemeKey } from '@/types/focuzzz';
 import { AvatarSVG, StandaloneCatMascot, WebCalloutCard } from './MascotAndAvatars';
 
@@ -42,7 +48,12 @@ export function AuthScreen({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
   const activeThemeObj = THEMES.find((t) => t.k === theme) || THEMES[0];
+
+  useEffect(() => {
+    fetchEnabledAuthProviders().then((p) => setGoogleEnabled(p.google));
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,6 +95,21 @@ export function AuthScreen({
       setLoading(false);
       setErrorMsg(error);
     }
+  };
+
+  const handleMagicLink = async () => {
+    setAwake(true);
+    setErrorMsg(null);
+    setInfoMsg(null);
+    if (!email.trim()) {
+      setErrorMsg(L.enterEmailFirst);
+      return;
+    }
+    setLoading(true);
+    const { error } = await signInWithMagicLink(email.trim());
+    setLoading(false);
+    if (error) setErrorMsg(error);
+    else setInfoMsg(L.magicLinkSent);
   };
 
   return (
@@ -213,21 +239,34 @@ export function AuthScreen({
           {loading ? L.authLoading : isSignup ? L.signupBtn : L.loginBtn}
         </button>
 
-        <button
-          type="button"
-          disabled={loading}
-          onClick={handleGoogle}
-          className="card-panel press h-10 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-          style={{ color: 'var(--ink)', borderColor: 'var(--line-strong)' }}
-        >
-          <svg width="15" height="15" viewBox="0 0 24 24">
-            <path
-              style={{ fill: 'var(--a2)' }}
-              d="M21.35 11.1H12v2.9h5.35c-.25 1.4-1.5 4.1-5.35 4.1-3.2 0-5.85-2.65-5.85-5.9S8.8 6.3 12 6.3c1.85 0 3.1.8 3.8 1.45l2.6-2.5C16.75 3.7 14.6 2.8 12 2.8 6.9 2.8 2.8 6.9 2.8 12s4.1 9.2 9.2 9.2c5.3 0 8.8-3.7 8.8-8.95 0-.6-.05-1.05-.15-1.15z"
-            />
-          </svg>
-          <span>{L.googleBtn}</span>
-        </button>
+        {googleEnabled ? (
+          <button
+            type="button"
+            disabled={loading}
+            onClick={handleGoogle}
+            className="card-panel press h-10 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+            style={{ color: 'var(--ink)', borderColor: 'var(--line-strong)' }}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24">
+              <path
+                style={{ fill: 'var(--a2)' }}
+                d="M21.35 11.1H12v2.9h5.35c-.25 1.4-1.5 4.1-5.35 4.1-3.2 0-5.85-2.65-5.85-5.9S8.8 6.3 12 6.3c1.85 0 3.1.8 3.8 1.45l2.6-2.5C16.75 3.7 14.6 2.8 12 2.8 6.9 2.8 2.8 6.9 2.8 12s4.1 9.2 9.2 9.2c5.3 0 8.8-3.7 8.8-8.95 0-.6-.05-1.05-.15-1.15z"
+              />
+            </svg>
+            <span>{L.googleBtn}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            id="magic-link-btn"
+            disabled={loading}
+            onClick={handleMagicLink}
+            className="card-panel press h-10 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+            style={{ color: 'var(--ink)', borderColor: 'var(--line-strong)' }}
+          >
+            <span>{L.magicLinkBtn}</span>
+          </button>
+        )}
 
         <button
           type="button"

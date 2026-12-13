@@ -1,6 +1,6 @@
 import { RealtimeChannel, User } from '@supabase/supabase-js';
 import { loadStore, saveStore } from './storage';
-import { getSupabaseClient } from './supabase';
+import { SUPABASE_KEY, SUPABASE_URL, getSupabaseClient } from './supabase';
 import { ChatMessage, CommunityCourse, TaskItem } from '@/types/focuzzz';
 
 export const MAX_ROOM_MEMBERS = 50;
@@ -81,9 +81,44 @@ export async function signUpWithEmail(
   };
 }
 
+export async function fetchEnabledAuthProviders(): Promise<{ email: boolean; google: boolean }> {
+  if (!SUPABASE_URL || !SUPABASE_KEY) return { email: true, google: false };
+  try {
+    const res = await fetch(`${SUPABASE_URL}/auth/v1/settings`, {
+      headers: { apikey: SUPABASE_KEY },
+    });
+    if (!res.ok) return { email: true, google: false };
+    const data = await res.json();
+    return {
+      email: data?.external?.email !== false,
+      google: Boolean(data?.external?.google),
+    };
+  } catch {
+    return { email: true, google: false };
+  }
+}
+
+export async function signInWithMagicLink(email: string) {
+  const sb = getSupabaseClient();
+  if (!sb) return { error: 'Supabase is not configured.' };
+  const emailRedirectTo = typeof window !== 'undefined' ? window.location.href.split('#')[0] : undefined;
+  const { error } = await sb.auth.signInWithOtp({
+    email,
+    options: { emailRedirectTo },
+  });
+  return { error: error?.message ?? null };
+}
+
 export async function signInWithGoogle() {
   const sb = getSupabaseClient();
   if (!sb) return { error: 'Supabase is not configured.' };
+  const providers = await fetchEnabledAuthProviders();
+  if (!providers.google) {
+    return {
+      error:
+        'Google sign-in is not enabled on Pathly Supabase yet. Please sign in with Email/Password or Magic Link.',
+    };
+  }
   const redirectTo = typeof window !== 'undefined' ? window.location.href.split('#')[0] : undefined;
   const { error } = await sb.auth.signInWithOAuth({
     provider: 'google',
