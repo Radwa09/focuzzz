@@ -1,0 +1,342 @@
+'use client';
+
+import React, { useState } from 'react';
+import { ALL_LESSONS, PATH_SKILLS, extractYouTubeId } from '@/data/courses';
+import { TAGS, TXT } from '@/data/i18n';
+import { CommunityCourse, LangKey, TaskItem, TaskTagKey } from '@/types/focuzzz';
+import { MiniPlayerLesson } from './YouTubeMiniPlayer';
+
+export function TasksTab({
+  lang,
+  tasks,
+  courses,
+  activeTaskId,
+  onToggleDone,
+  onDeleteTask,
+  onSaveTask,
+  onStartTask,
+  onWatchLesson,
+}: {
+  lang: LangKey;
+  tasks: TaskItem[];
+  courses: CommunityCourse[];
+  activeTaskId: number | null;
+  onToggleDone: (id: number) => void;
+  onDeleteTask: (id: number) => void;
+  onSaveTask: (task: TaskItem) => void;
+  onStartTask: (task: TaskItem) => void;
+  onWatchLesson: (lesson: MiniPlayerLesson) => void;
+}) {
+  const L = TXT[lang];
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [draftTitle, setDraftTitle] = useState('');
+  const [draftTag, setDraftTag] = useState<TaskTagKey>('study');
+  const [draftMin, setDraftMin] = useState(25);
+  const [draftSkill, setDraftSkill] = useState('');
+  const [draftLessonId, setDraftLessonId] = useState('');
+  const [draftYtUrl, setDraftYtUrl] = useState('');
+
+  const doneCount = tasks.filter((t) => t.done).length;
+
+  const resolveLesson = (t: TaskItem): MiniPlayerLesson | null => {
+    if (t.lessonId) {
+      const builtIn = ALL_LESSONS.find((l) => l.id === t.lessonId);
+      if (builtIn) {
+        return {
+          videoId: builtIn.videoId,
+          title: builtIn.title[lang],
+          channel: builtIn.channel,
+          url: builtIn.url,
+        };
+      }
+      const cc = courses.find((c) => c.id === t.lessonId);
+      if (cc) {
+        return {
+          videoId: cc.videoId,
+          title: cc.title,
+          channel: cc.author,
+          url: cc.url,
+        };
+      }
+    }
+    if (t.ytUrl?.trim()) {
+      return {
+        videoId: extractYouTubeId(t.ytUrl),
+        title: L.customYt,
+        channel: 'YouTube',
+        url: t.ytUrl.trim(),
+      };
+    }
+    return null;
+  };
+
+  const openEdit = (t: TaskItem) => {
+    setEditingId(t.id);
+    setDraftTitle(t.title[lang]);
+    setDraftTag(t.tag);
+    setDraftMin(t.min);
+    setDraftSkill(t.skill || '');
+    setDraftLessonId(t.lessonId || '');
+    setDraftYtUrl(t.ytUrl || '');
+  };
+
+  const handleAddNew = () => {
+    const nid = Date.now();
+    setEditingId(nid);
+    setDraftTitle('');
+    setDraftTag('study');
+    setDraftMin(25);
+    setDraftSkill('');
+    setDraftLessonId('');
+    setDraftYtUrl('');
+  };
+
+  const commitEdit = () => {
+    if (!editingId || !draftTitle.trim()) return;
+    const existing = tasks.find((t) => t.id === editingId);
+    onSaveTask({
+      id: editingId,
+      title: existing
+        ? { ...existing.title, [lang]: draftTitle.trim() }
+        : { ar: draftTitle.trim(), en: draftTitle.trim() },
+      tag: draftTag,
+      min: Math.max(5, Math.min(240, draftMin || 25)),
+      done: existing ? existing.done : false,
+      skill: draftSkill || undefined,
+      lessonId: draftLessonId || undefined,
+      ytUrl: draftYtUrl.trim() || undefined,
+    });
+    setEditingId(null);
+  };
+
+  const renderEditCard = (isNew: boolean) => (
+    <div className="card-panel p-3.5 rounded-2xl flex flex-col gap-2.5" style={{ borderColor: 'var(--a1)' }}>
+      <input
+        type="text"
+        value={draftTitle}
+        onChange={(e) => setDraftTitle(e.target.value)}
+        placeholder={L.fTitle}
+        className="h-10 rounded-xl px-3 text-sm font-medium"
+        style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
+      />
+      <div className="flex items-center gap-1.5">
+        {TAGS.map((g) => (
+          <button
+            key={g.k}
+            type="button"
+            onClick={() => setDraftTag(g.k)}
+            className="press flex-1 h-8 rounded-xl text-[11px] font-semibold cursor-pointer"
+            style={{
+              background: draftTag === g.k ? 'var(--soft)' : 'var(--bg)',
+              border: `1px solid ${draftTag === g.k ? 'var(--a1)' : 'var(--line)'}`,
+              color: draftTag === g.k ? 'var(--ink)' : 'var(--muted)',
+            }}
+          >
+            {g[lang]}
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <input
+          type="number"
+          min={5}
+          max={240}
+          value={draftMin}
+          onChange={(e) => setDraftMin(Number(e.target.value))}
+          placeholder={L.fMin}
+          className="h-9 rounded-xl px-3 text-xs"
+          style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
+        />
+        <select
+          value={draftSkill}
+          onChange={(e) => setDraftSkill(e.target.value)}
+          className="h-9 rounded-xl px-2.5 text-xs"
+          style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
+        >
+          <option value="">{L.noSkill}</option>
+          {PATH_SKILLS.map((s) => (
+            <option key={s.name} value={s.name}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <select
+        value={draftLessonId}
+        onChange={(e) => setDraftLessonId(e.target.value)}
+        className="h-9 rounded-xl px-2.5 text-xs"
+        style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
+      >
+        <option value="">{L.ytNone}</option>
+        {ALL_LESSONS.map((ls) => (
+          <option key={ls.id} value={ls.id}>
+            🎬 {ls.title[lang]} ({ls.duration})
+          </option>
+        ))}
+        {courses.map((cc) => (
+          <option key={cc.id} value={cc.id}>
+            🌐 {cc.title}
+          </option>
+        ))}
+      </select>
+      <input
+        type="url"
+        value={draftYtUrl}
+        onChange={(e) => setDraftYtUrl(e.target.value)}
+        placeholder={L.fYtUrl}
+        className="h-9 rounded-xl px-3 text-xs"
+        style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
+      />
+      <div className="flex items-center gap-2 pt-1">
+        <button type="button" onClick={commitEdit} className="primary-btn flex-1 h-9 rounded-xl text-xs font-bold cursor-pointer">
+          {L.save}
+        </button>
+        <button
+          type="button"
+          onClick={() => setEditingId(null)}
+          className="card-panel press h-9 px-4 rounded-xl text-xs font-semibold cursor-pointer"
+          style={{ color: 'var(--muted)' }}
+        >
+          {L.cancel}
+        </button>
+      </div>
+      {isNew && <span className="sr-only">New task</span>}
+    </div>
+  );
+
+  const isEditingNew = editingId !== null && !tasks.some((t) => t.id === editingId);
+
+  return (
+    <div>
+      <div className="flex items-center justify-between gap-2 pb-3" style={{ borderBottom: '1px solid var(--line)' }}>
+        <span className="font-mono-ed text-[10.5px] uppercase" style={{ color: 'var(--muted)' }}>
+          {L.tasksScreen}
+        </span>
+        <span className="font-mono-ed text-xs font-bold" style={{ color: 'var(--a2)' }}>
+          {doneCount}/{tasks.length}
+        </span>
+      </div>
+
+      <div className="flex items-center justify-between gap-2 mt-3.5">
+        <h1 className="font-ed text-[26px] font-semibold leading-tight m-0">{L.tasks}</h1>
+        <button
+          type="button"
+          onClick={handleAddNew}
+          className="primary-btn h-9 px-3.5 rounded-full text-xs font-bold cursor-pointer"
+        >
+          + {L.add}
+        </button>
+      </div>
+
+      <div className="mt-4 flex flex-col gap-2.5">
+        {isEditingNew && renderEditCard(true)}
+
+        {tasks.map((t) => {
+          if (editingId === t.id) return <React.Fragment key={t.id}>{renderEditCard(false)}</React.Fragment>;
+          const tg = TAGS.find((g) => g.k === t.tag) || TAGS[0];
+          const lesson = resolveLesson(t);
+          const isActive = activeTaskId === t.id;
+          return (
+            <article
+              key={t.id}
+              className="card-panel p-3.5 rounded-2xl"
+              style={{
+                borderColor: isActive ? 'var(--a1)' : 'var(--line)',
+                opacity: t.done ? 0.66 : 1,
+              }}
+            >
+              <div className="flex items-start gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => onToggleDone(t.id)}
+                  aria-label="Toggle done"
+                  className="press mt-0.5 w-5 h-5 rounded-full shrink-0 grid place-items-center text-[10px] font-bold cursor-pointer"
+                  style={{
+                    background: t.done ? 'var(--a1)' : 'transparent',
+                    border: `1.5px solid ${t.done ? 'var(--a1)' : 'var(--line-strong)'}`,
+                    color: 'var(--on-a1)',
+                  }}
+                >
+                  {t.done ? '✓' : ''}
+                </button>
+                <div className="flex-1 min-w-0">
+                  <div className={`text-[14px] font-semibold leading-snug ${t.done ? 'line-through' : ''}`}>
+                    {t.title[lang]}
+                  </div>
+                  <div className="flex items-center flex-wrap gap-1.5 mt-1.5">
+                    <span
+                      className="px-2 py-0.5 rounded-md text-[10px] font-semibold"
+                      style={{ background: 'var(--surface-2)', color: tg.col }}
+                    >
+                      {tg[lang]}
+                    </span>
+                    <span className="font-mono-ed text-[10.5px]" style={{ color: 'var(--muted)' }}>
+                      {t.min} {L.min}
+                    </span>
+                    {t.skill && (
+                      <span className="px-2 py-0.5 rounded-md text-[10px]" style={{ background: 'var(--soft)', color: 'var(--a2)' }}>
+                        ✦ {t.skill}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {!t.done && (
+                  <button
+                    type="button"
+                    onClick={() => onStartTask(t)}
+                    className="primary-btn h-8 px-3 rounded-xl text-[11px] font-bold shrink-0 cursor-pointer"
+                  >
+                    ▶ {L.startTask}
+                  </button>
+                )}
+              </div>
+
+              {lesson && (
+                <button
+                  type="button"
+                  onClick={() => onWatchLesson(lesson)}
+                  className="press mt-2.5 w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-start cursor-pointer"
+                  style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="w-5 h-5 rounded-md grid place-items-center text-[9px] shrink-0"
+                      style={{ background: 'rgba(244,63,94,0.20)', color: '#FDA4AF' }}
+                    >
+                      ▶
+                    </span>
+                    <span className="text-[11px] font-medium truncate" style={{ color: 'var(--ink)' }}>
+                      {lesson.title}
+                    </span>
+                  </span>
+                  <span className="text-[10px] font-bold shrink-0" style={{ color: 'var(--a2)' }}>
+                    {L.watchLesson}
+                  </span>
+                </button>
+              )}
+
+              <div className="flex items-center justify-end gap-2 mt-2.5 pt-2" style={{ borderTop: '1px solid var(--line)' }}>
+                <button
+                  type="button"
+                  onClick={() => openEdit(t)}
+                  className="bg-transparent border-0 text-[11px] font-semibold cursor-pointer"
+                  style={{ color: 'var(--muted)' }}
+                >
+                  {L.edit}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDeleteTask(t.id)}
+                  className="bg-transparent border-0 text-[11px] font-semibold cursor-pointer"
+                  style={{ color: '#FDA4AF' }}
+                >
+                  {L.del}
+                </button>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

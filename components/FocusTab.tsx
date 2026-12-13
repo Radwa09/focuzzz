@@ -1,0 +1,526 @@
+'use client';
+
+import React from 'react';
+import { MOODS, TAGS, THEMES, TXT } from '@/data/i18n';
+import { AvatarLook, LangKey, MoodKey, RoomMember, TaskItem, ThemeKey, TimerMode } from '@/types/focuzzz';
+import { AvatarSVG, CafeWindowScene, StandaloneCatMascot } from './MascotAndAvatars';
+import { MiniPlayerLesson, YouTubeMiniPlayer } from './YouTubeMiniPlayer';
+
+const DIAL_TICKS = Array.from({ length: 60 }, (_, i) => {
+  const a = (i * 6 - 90) * (Math.PI / 180);
+  const major = i % 5 === 0;
+  const r1 = major ? 131 : 134;
+  const r2 = 140;
+  return {
+    i,
+    x1: (150 + r1 * Math.cos(a)).toFixed(1),
+    y1: (150 + r1 * Math.sin(a)).toFixed(1),
+    x2: (150 + r2 * Math.cos(a)).toFixed(1),
+    y2: (150 + r2 * Math.sin(a)).toFixed(1),
+    major,
+  };
+});
+
+function fmtMMSS(sec: number) {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+}
+
+export function FocusTab({
+  lang,
+  theme,
+  mode,
+  elapsed,
+  rem,
+  run,
+  stopped,
+  mood,
+  lofi,
+  myLook,
+  activeTask,
+  activeSkill,
+  activeLesson,
+  miniPlayer,
+  members,
+  onOpenThemeSheet,
+  onToggleLang,
+  onGoTasks,
+  onSwitchTask,
+  onWatchLesson,
+  onCloseMiniPlayer,
+  onSelectMode,
+  onToggleRun,
+  onRestart,
+  onFinishTask,
+  onToggleLofi,
+  onSelectMood,
+  onWarmRoom,
+}: {
+  lang: LangKey;
+  theme: ThemeKey;
+  mode: TimerMode;
+  elapsed: number;
+  rem: number;
+  run: boolean;
+  stopped: boolean;
+  mood: MoodKey;
+  lofi: boolean;
+  myLook: AvatarLook;
+  activeTask: TaskItem | null;
+  activeSkill: string | null;
+  activeLesson: MiniPlayerLesson | null;
+  miniPlayer: MiniPlayerLesson | null;
+  members: RoomMember[];
+  onOpenThemeSheet: () => void;
+  onToggleLang: () => void;
+  onGoTasks: () => void;
+  onSwitchTask: () => void;
+  onWatchLesson: (lesson: MiniPlayerLesson) => void;
+  onCloseMiniPlayer: () => void;
+  onSelectMode: (m: TimerMode) => void;
+  onToggleRun: () => void;
+  onRestart: () => void;
+  onFinishTask: () => void;
+  onToggleLofi: () => void;
+  onSelectMood: (m: MoodKey) => void;
+  onWarmRoom: () => void;
+}) {
+  const L = TXT[lang];
+  const isCafe = theme === 'cafe';
+  const isCosmic = theme === 'cosmic' || theme === 'abyss';
+  const isCountUp = mode === 'up';
+  const clockSec = isCountUp ? elapsed : rem;
+  const prog = isCountUp ? (elapsed % 3600) / 3600 : 1 - rem / ((mode as number) * 60);
+  const ringOff = (753.98 * (1 - prog)).toFixed(2);
+  const rad = ((prog * 360 - 90) * Math.PI) / 180;
+  const hx = (150 + 120 * Math.cos(rad)).toFixed(2);
+  const hy = (150 + 120 * Math.sin(rad)).toFixed(2);
+
+  const hasActiveFocus = !!(activeTask || activeSkill);
+  const activeTitle = activeTask ? activeTask.title[lang] : activeSkill || '';
+  const activeTag = activeTask ? TAGS.find((g) => g.k === activeTask.tag) || TAGS[0] : null;
+  const statusText = run ? L.running : stopped ? L.stopped : L.ready;
+  const curThemeObj = THEMES.find((t) => t.k === theme) || THEMES[0];
+
+  const renderControls = () => {
+    if (stopped) {
+      return (
+        <div className="mt-4 flex flex-col items-center gap-2.5">
+          {hasActiveFocus && (
+            <button
+              type="button"
+              onClick={onFinishTask}
+              className="primary-btn w-full max-w-[260px] h-12 rounded-full font-fun text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>✦</span>
+              <span>{L.finishBtn}</span>
+            </button>
+          )}
+          <div className="flex items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={onToggleRun}
+              className="card-panel press h-10 px-4 rounded-full text-xs font-semibold cursor-pointer"
+              style={{ color: 'var(--ink)', borderColor: 'var(--line-strong)' }}
+            >
+              ▶ {L.resumeBtn}
+            </button>
+            <button
+              type="button"
+              onClick={onRestart}
+              className="card-panel press h-10 px-4 rounded-full text-xs font-semibold cursor-pointer"
+              style={{ color: 'var(--muted)' }}
+            >
+              ↺ {L.restartBtn}
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="flex items-center justify-center gap-3 mt-4">
+        <button
+          type="button"
+          onClick={onRestart}
+          aria-label={L.restartBtn}
+          className="card-panel press w-11 h-11 rounded-full grid place-items-center cursor-pointer"
+          style={{ color: 'var(--muted)' }}
+        >
+          ↺
+        </button>
+        <button
+          type="button"
+          onClick={onToggleRun}
+          id="timer-toggle-btn"
+          className="primary-btn h-12 px-7 min-w-[144px] rounded-full font-fun text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <span>{run ? '⏸' : '▶'}</span>
+          <span>{run ? L.stopBtn : L.startBtn}</span>
+        </button>
+        <button
+          type="button"
+          onClick={onToggleLofi}
+          aria-label="Audio"
+          className="card-panel press w-11 h-11 rounded-full grid place-items-center cursor-pointer"
+          style={{
+            color: lofi ? 'var(--a2)' : 'var(--muted)',
+            borderColor: lofi ? 'var(--a1)' : 'var(--line)',
+          }}
+        >
+          🎧
+        </button>
+      </div>
+    );
+  };
+
+  return (
+    <div>
+      {/* Organized Header: Goal Ring around Avatar + Streak Flame + Theme Studio Pill + AR/EN */}
+      <header className="fo-dim flex items-center justify-between gap-2 pb-3" style={{ borderBottom: '1px solid var(--line)' }}>
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="relative w-10 h-10 shrink-0" title={L.goalRingLbl}>
+            <svg viewBox="0 0 44 44" className="absolute inset-0 w-full h-full -rotate-90" aria-hidden="true">
+              <circle cx="22" cy="22" r="19.5" fill="none" stroke="var(--line)" strokeWidth="2.5" />
+              <circle
+                cx="22"
+                cy="22"
+                r="19.5"
+                fill="none"
+                stroke="var(--a1)"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeDasharray="122.5"
+                strokeDashoffset="29.4"
+              />
+            </svg>
+            <span className="absolute inset-[4px] rounded-full overflow-hidden block">
+              <AvatarSVG look={myLook} size={32} mood="focus" />
+            </span>
+          </div>
+          <div className="min-w-0">
+            <div className="font-fun text-[15px] font-bold leading-none truncate" dir="ltr">
+              Focuzzz
+            </div>
+            <span
+              className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded-full font-mono-ed text-[10px] font-bold"
+              style={{ background: 'var(--soft)', color: 'var(--a2)' }}
+            >
+              🔥 12
+            </span>
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            id="theme-pill-btn"
+            onClick={onOpenThemeSheet}
+            className="card-panel press h-8 px-2.5 rounded-full inline-flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer"
+            style={{ color: 'var(--ink)' }}
+          >
+            <span className="w-3.5 h-3.5 rounded-full block" style={{ background: curThemeObj.fill }} />
+            <span>{L.themeBtn}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onToggleLang}
+            className="card-panel press h-8 px-2.5 rounded-full font-mono-ed text-[11px] font-semibold cursor-pointer"
+            style={{ color: 'var(--ink)' }}
+            dir="ltr"
+          >
+            {lang === 'ar' ? 'EN' : 'ع'}
+          </button>
+        </div>
+      </header>
+
+      {/* Active Task Banner OR Select Task Pill */}
+      {hasActiveFocus ? (
+        <div
+          id="active-task-banner"
+          className="card-panel anim-up mt-3.5 px-3.5 py-2.5 rounded-2xl"
+          style={{ borderColor: 'var(--a1)', boxShadow: '0 0 24px var(--halo)' }}
+        >
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{ background: 'var(--a1)', animation: run ? 'dotBlink 1.5s infinite' : 'none' }}
+              />
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 font-mono-ed text-[10px] uppercase" style={{ color: 'var(--a2)' }}>
+                  <span>{L.activeTaskLbl}</span>
+                  {activeTag && (
+                    <>
+                      <span>·</span>
+                      <span style={{ color: activeTag.col }}>{activeTag[lang]}</span>
+                    </>
+                  )}
+                </div>
+                <div className="text-[14px] font-semibold truncate mt-0.5">{activeTitle}</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onSwitchTask}
+              className="press h-7 px-2.5 rounded-lg text-[11px] font-semibold shrink-0 cursor-pointer"
+              style={{ background: 'var(--surface-2)', border: '1px solid var(--line)', color: 'var(--muted)' }}
+            >
+              {L.backToList}
+            </button>
+          </div>
+          {activeLesson && (
+            <div className="mt-2.5 pt-2 flex items-center justify-between gap-2" style={{ borderTop: '1px solid var(--line)' }}>
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className="w-5 h-5 rounded-md grid place-items-center text-[9px] shrink-0"
+                  style={{ background: 'rgba(244,63,94,0.20)', color: '#FDA4AF' }}
+                >
+                  ▶
+                </span>
+                <span className="text-[11.5px] font-medium truncate" style={{ color: 'var(--muted)' }}>
+                  {activeLesson.title}
+                </span>
+              </div>
+              <button
+                type="button"
+                id="watch-active-btn"
+                onClick={() => onWatchLesson(activeLesson)}
+                className="press h-7 px-2.5 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer"
+                style={{ background: 'var(--soft)', border: '1px solid var(--a1)', color: 'var(--ink)' }}
+              >
+                {L.watchLesson}
+              </button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="fo-dim mt-3.5 flex justify-center">
+          <button
+            type="button"
+            onClick={onGoTasks}
+            className="card-panel press inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-medium max-w-full cursor-pointer"
+            style={{ color: 'var(--muted)', borderStyle: 'dashed' }}
+          >
+            <span className="w-2 h-2 rounded-full shrink-0" style={{ background: 'var(--a2)' }} />
+            <span className="truncate">{L.pickTaskPill}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Collapsible In-App YouTube Mini-Player (right above the count-up timer) */}
+      {miniPlayer && (
+        <YouTubeMiniPlayer
+          lesson={miniPlayer}
+          labels={{
+            miniPlayerTitle: L.miniPlayerTitle,
+            collapsePlayer: L.collapsePlayer,
+            expandPlayer: L.expandPlayer,
+            openYt: L.openYt,
+          }}
+          onClose={onCloseMiniPlayer}
+        />
+      )}
+
+      {/* Mode / Preset Strip */}
+      <div className="fo-dim flex items-center justify-center gap-1.5 mt-3.5 flex-wrap">
+        {(['up', 25, 50, 60, 90] as TimerMode[]).map((v) => {
+          const on = v === mode;
+          return (
+            <button
+              key={String(v)}
+              type="button"
+              onClick={() => onSelectMode(v)}
+              className="press h-7 px-2.5 rounded-full font-mono-ed text-[11px] font-medium cursor-pointer"
+              style={{
+                background: on ? 'var(--soft)' : 'transparent',
+                color: on ? 'var(--ink)' : 'var(--muted)',
+                border: `1px solid ${on ? 'var(--a1)' : 'transparent'}`,
+              }}
+            >
+              {v === 'up' ? L.countUp : `${v}m`}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* GIANT TIMER CENTERPIECE */}
+      {isCafe ? (
+        <section className="card-panel anim-up mt-3 rounded-[28px] overflow-hidden" style={{ borderColor: 'var(--line-strong)' }}>
+          <div className="w-full h-[146px]">
+            <CafeWindowScene mood={mood} running={run} />
+          </div>
+          <div className="px-5 pt-2 pb-5 text-center">
+            <span
+              className="font-mono-ed text-[10.5px] uppercase font-semibold"
+              style={{ color: run ? 'var(--a1)' : 'var(--muted)' }}
+            >
+              {statusText}
+            </span>
+            <div id="timer-clock" dir="ltr" role="timer" className="tabular font-bold text-[62px] leading-none mt-1" style={{ fontFamily: 'var(--clock-font)' }}>
+              {fmtMMSS(clockSec)}
+            </div>
+            <div className="mt-3 mx-auto max-w-[230px] h-2 rounded-full overflow-hidden" style={{ background: 'var(--bg)' }}>
+              <div
+                className="h-full rounded-full transition-all duration-700"
+                style={{ width: `${Math.round(prog * 100)}%`, background: 'linear-gradient(90deg, var(--a1), var(--a2))' }}
+              />
+            </div>
+            {renderControls()}
+          </div>
+        </section>
+      ) : (
+        <div className="mt-2 text-center">
+          <div className="mb-0.5">
+            <StandaloneCatMascot mode={run ? 'study' : 'sleep'} compact />
+          </div>
+          <div className="relative w-[256px] h-[256px] mx-auto">
+            {isCosmic && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -inset-6 rounded-full"
+                style={{
+                  background: 'conic-gradient(from 0deg, var(--a1), var(--a2), transparent, var(--a1))',
+                  filter: 'blur(36px)',
+                  opacity: run ? 0.52 : 0.2,
+                  animation: 'spinSlow 26s linear infinite',
+                }}
+              />
+            )}
+            {run && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-2 rounded-full"
+                style={{ border: '1px solid var(--a1)', animation: 'pulseBreath 5s ease-in-out infinite' }}
+              />
+            )}
+            <svg viewBox="0 0 300 300" className="absolute inset-0 w-full h-full" aria-hidden="true">
+              {DIAL_TICKS.map((t) => (
+                <line
+                  key={t.i}
+                  x1={t.x1}
+                  y1={t.y1}
+                  x2={t.x2}
+                  y2={t.y2}
+                  stroke="var(--ink)"
+                  strokeOpacity={t.major ? 0.36 : 0.14}
+                  strokeWidth={t.major ? 1.5 : 1}
+                  strokeLinecap="round"
+                />
+              ))}
+              <circle cx="150" cy="150" r="120" fill="none" stroke="var(--line)" strokeWidth="1.2" />
+              <circle
+                cx="150"
+                cy="150"
+                r="120"
+                fill="none"
+                stroke="var(--a1)"
+                strokeWidth="2.6"
+                strokeLinecap="round"
+                strokeDasharray="753.98"
+                strokeDashoffset={ringOff}
+                transform="rotate(-90 150 150)"
+                style={{
+                  transition: 'stroke-dashoffset .85s linear',
+                  filter: isCosmic ? 'drop-shadow(0 0 8px var(--a1))' : 'none',
+                }}
+              />
+              <g
+                style={{
+                  transformOrigin: '150px 150px',
+                  animation: 'secondSweep 60s linear infinite',
+                  animationPlayState: run ? 'running' : 'paused',
+                  opacity: run ? 0.55 : 0,
+                }}
+              >
+                <line x1="150" y1="150" x2="150" y2="34" stroke="var(--a2)" strokeWidth="1" strokeLinecap="round" />
+              </g>
+              <circle cx={hx} cy={hy} r="5" fill="var(--a2)" />
+              <circle cx={hx} cy={hy} r="2" fill="var(--bg)" />
+            </svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-8">
+              <span className="font-mono-ed text-[10px] uppercase font-semibold" style={{ color: run ? 'var(--a2)' : 'var(--muted)' }}>
+                {statusText}
+              </span>
+              <div
+                id="timer-clock"
+                dir="ltr"
+                role="timer"
+                className="tabular text-[60px] font-light leading-none mt-1.5"
+                style={{ fontFamily: 'var(--clock-font)' }}
+              >
+                {fmtMMSS(clockSec)}
+              </div>
+              <span className="font-mono-ed text-[10.5px] mt-2" style={{ color: 'var(--muted)' }}>
+                {isCountUp ? L.countUp : `${mode}m`}
+              </span>
+            </div>
+          </div>
+          {renderControls()}
+        </div>
+      )}
+
+      {/* Ambient Mood Pills */}
+      <div className="fo-dim flex items-center justify-center gap-1.5 mt-4 flex-wrap">
+        {MOODS.map((m) => {
+          const on = m.k === mood;
+          return (
+            <button
+              key={m.k}
+              type="button"
+              onClick={() => onSelectMood(m.k)}
+              className="press h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+              style={{
+                background: on ? 'var(--surface-2)' : 'transparent',
+                border: `1px solid ${on ? 'var(--line-strong)' : 'var(--line)'}`,
+                color: on ? 'var(--ink)' : 'var(--muted)',
+              }}
+            >
+              <span className="w-1.5 h-1.5 rounded-full" style={{ background: m.col }} />
+              <span>{m[lang]}</span>
+              {on && lofi && (
+                <span className="inline-flex items-end gap-[1.5px] h-2">
+                  <span className="w-[1.5px] h-full bg-current origin-bottom" style={{ animation: 'eqWave .7s ease-in-out infinite alternate' }} />
+                  <span className="w-[1.5px] h-full bg-current origin-bottom" style={{ animation: 'eqWave .9s -.3s ease-in-out infinite alternate' }} />
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Live Room Strip */}
+      <div className="fo-dim card-panel mt-4 px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex shrink-0">
+            {members.slice(0, 3).map((m, pos) => (
+              <span
+                key={m.id}
+                className="w-6 h-6 rounded-full overflow-hidden block"
+                style={{ border: '1.5px solid var(--bg)', marginInlineStart: pos ? '-7px' : 0 }}
+              >
+                <AvatarSVG look={m.look} size={24} mood={m.mood} />
+              </span>
+            ))}
+          </div>
+          <div className="min-w-0">
+            <div className="text-[12.5px] font-semibold truncate">{L.roomName}</div>
+            <div className="text-[11px]" style={{ color: 'var(--muted)' }}>
+              14 {L.studyingNow}
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onWarmRoom}
+          className="card-panel press w-9 h-9 rounded-xl grid place-items-center text-sm cursor-pointer"
+          style={{ color: 'var(--a2)', borderColor: 'var(--line-strong)' }}
+          title={L.warmBtn}
+        >
+          ✦
+        </button>
+      </div>
+    </div>
+  );
+}

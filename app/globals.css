@@ -1,0 +1,400 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* === 4 ORGANIZED DARK & COZY THEMES (STRICTLY NO GREEN) === */
+:root,
+[data-theme='obsidian'] {
+  --bg: #09090b;
+  --bg2: #121216;
+  --surface: #121216;
+  --surface-2: #1c1c22;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.25);
+  --ink: #fafafa;
+  --muted: #8e8e98;
+  --a1: #fafafa;
+  --a2: #d4d4d8;
+  --on-a1: #09090b;
+  --soft: rgba(255, 255, 255, 0.1);
+  --halo: rgba(255, 255, 255, 0.12);
+  --lamp: #f5e6c8;
+  --lamp-rgb: 245, 230, 200;
+  --outer: #040406;
+  --btn-shadow: none;
+  --clock-font: 'Cormorant Garamond', 'Reem Kufi', Georgia, serif;
+}
+
+[data-theme='cosmic'] {
+  --bg: #0b0914;
+  --bg2: #1a1133;
+  --surface: rgba(21, 17, 36, 0.84);
+  --surface-2: rgba(34, 26, 58, 0.9);
+  --line: rgba(167, 139, 250, 0.16);
+  --line-strong: rgba(167, 139, 250, 0.44);
+  --ink: #f5f2ff;
+  --muted: #a59bbf;
+  --a1: #8b5cf6;
+  --a2: #c084fc;
+  --on-a1: #ffffff;
+  --soft: rgba(139, 92, 246, 0.2);
+  --halo: rgba(139, 92, 246, 0.34);
+  --lamp: #f5c2ff;
+  --lamp-rgb: 245, 194, 255;
+  --outer: #06040c;
+  --btn-shadow: 0 10px 28px rgba(139, 92, 246, 0.36);
+  --clock-font: 'Inter', 'IBM Plex Sans Arabic', sans-serif;
+}
+
+[data-theme='cafe'] {
+  --bg: #161224;
+  --bg2: #241b38;
+  --surface: #211b33;
+  --surface-2: #2d2545;
+  --line: rgba(251, 146, 60, 0.18);
+  --line-strong: rgba(251, 146, 60, 0.48);
+  --ink: #fff6ee;
+  --muted: #b8aacb;
+  --a1: #fb923c;
+  --a2: #fdba74;
+  --on-a1: #231105;
+  --soft: rgba(251, 146, 60, 0.18);
+  --halo: rgba(251, 146, 60, 0.26);
+  --lamp: #fdba74;
+  --lamp-rgb: 253, 186, 116;
+  --outer: #0e0b18;
+  --btn-shadow: 0 4px 0 #c25e17;
+  --clock-font: 'Fredoka', 'Baloo Bhaijaan 2', sans-serif;
+}
+
+[data-theme='abyss'] {
+  --bg: #091124;
+  --bg2: #102145;
+  --surface: rgba(17, 30, 58, 0.84);
+  --surface-2: rgba(25, 43, 82, 0.9);
+  --line: rgba(125, 211, 252, 0.16);
+  --line-strong: rgba(56, 189, 248, 0.44);
+  --ink: #ecf7ff;
+  --muted: #93adc9;
+  --a1: #38bdf8;
+  --a2: #7dd3fc;
+  --on-a1: #041322;
+  --soft: rgba(56, 189, 248, 0.18);
+  --halo: rgba(56, 189, 248, 0.3);
+  --lamp: #7dd3fc;
+  --lamp-rgb: 125, 211, 252;
+  --outer: #050a16;
+  --btn-shadow: 0 10px 28px rgba(56, 189, 248, 0.28);
+  --clock-font: 'Inter', 'IBM Plex Sans Arabic', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100dvh;
+  background: radial-gradient(circle at 50% -10%, var(--bg2) 0%, var(--outer) 68%);
+  color: var(--ink);
+  font-family: 'Inter', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  transition: background 0.45s ease, color 0.35s ease;
+}
+
+[dir='rtl'] body,
+[dir='rtl'] {
+  font-family: 'IBM Plex Sans Arabic', 'Inter', system-ui, sans-serif;
+}
+
+[dir='rtl'] * {
+  letter-spacing: 0 !important;
+}
+
+.font-ed {
+  font-family: 'Cormorant Garamond', 'Reem Kufi', Georgia, serif;
+}
+.font-fun {
+  font-family: 'Fredoka', 'Baloo Bhaijaan 2', sans-serif;
+}
+.font-mono-ed {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+}
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Native Responsive PWA App Container (NO Phone Mockup Bezel) */
+.pwa-shell {
+  width: 100%;
+  min-height: 100dvh;
+  background: radial-gradient(circle at 50% 0%, var(--bg2) 0%, var(--bg) 56%);
+  transition: background 0.45s ease;
+}
+
+@media (min-width: 640px) {
+  .pwa-shell {
+    max-width: 448px;
+    margin: 0 auto;
+    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+    box-shadow: 0 0 80px rgba(0, 0, 0, 0.55);
+  }
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.card-panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  transition: border-color 0.25s ease, background 0.35s ease, transform 0.2s ease, box-shadow 0.25s ease;
+}
+
+.primary-btn {
+  background: linear-gradient(135deg, var(--a1), var(--a2));
+  color: var(--on-a1);
+  border: none;
+  box-shadow: var(--btn-shadow);
+  transition: transform 0.15s ease, box-shadow 0.25s ease, filter 0.2s ease;
+}
+.primary-btn:active {
+  transform: scale(0.95);
+}
+
+.ticket-receipt {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65), 0 0 40px var(--halo);
+}
+.ticket-divider {
+  position: relative;
+  border-top: 1.5px dashed var(--line-strong);
+  margin: 14px 0;
+}
+.ticket-divider::before,
+.ticket-divider::after {
+  content: '';
+  position: absolute;
+  top: -10px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--outer);
+  border: 1px solid var(--line-strong);
+}
+.ticket-divider::before {
+  left: -27px;
+}
+.ticket-divider::after {
+  right: -27px;
+}
+
+/* === ANIMATIONS === */
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes slideDownBanner {
+  0% {
+    opacity: 0;
+    transform: translateY(-28px) scale(0.96);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(3px) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes spinSlow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes secondSweep {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes pulseBreath {
+  0%,
+  100% {
+    transform: scale(0.97);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.05);
+    opacity: 0.9;
+  }
+}
+@keyframes catBob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+@keyframes cloudDrift {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(10px);
+  }
+}
+@keyframes rainStreak {
+  0% {
+    transform: translateY(-10px);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translateY(130px);
+    opacity: 0;
+  }
+}
+@keyframes steamRise {
+  0% {
+    transform: translateY(2px);
+    opacity: 0;
+  }
+  40% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translateY(-14px);
+    opacity: 0;
+  }
+}
+@keyframes zzzFloat {
+  0% {
+    transform: translate(0, 4px) scale(0.75);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.92;
+  }
+  100% {
+    transform: translate(8px, -18px) scale(1.1);
+    opacity: 0;
+  }
+}
+@keyframes sparkUp {
+  0% {
+    transform: translate(-50%, 0) scale(0.5);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(calc(-50% + var(--dx)), -64px) scale(1.15);
+    opacity: 0;
+  }
+}
+@keyframes eqWave {
+  from {
+    transform: scaleY(0.25);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@keyframes barGrow {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@keyframes sheetUp {
+  from {
+    transform: translateY(28px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes dotBlink {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.anim-up {
+  animation: fadeUp 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.anim-banner {
+  animation: slideDownBanner 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.bar-grow {
+  transform-origin: bottom;
+  animation: barGrow 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.press {
+  transition: transform 0.15s ease, background 0.2s ease, border-color 0.2s ease;
+}
+.press:active {
+  transform: scale(0.95);
+}
+.fo-dim {
+  transition: opacity 0.6s ease;
+}
+.sanctuary .fo-dim {
+  opacity: 0.36;
+}
+.sanctuary .fo-dim:hover,
+.sanctuary .fo-dim:focus-within {
+  opacity: 1;
+}
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--a1) !important;
+}
+button:focus-visible {
+  outline: 2px solid var(--a1);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001s !important;
+  }
+}
