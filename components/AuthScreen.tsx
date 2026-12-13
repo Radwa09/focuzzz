@@ -20,6 +20,7 @@ export function AuthScreen({
   userName,
   avatarIdx,
   pendingInvite,
+  initialView = 'welcome',
   onPickAvatar,
   onOpenThemeSheet,
   onToggleLang,
@@ -32,6 +33,7 @@ export function AuthScreen({
   userName: string;
   avatarIdx: number;
   pendingInvite?: string | null;
+  initialView?: 'welcome' | 'form';
   onPickAvatar: (idx: number) => void;
   onOpenThemeSheet: () => void;
   onToggleLang: () => void;
@@ -40,6 +42,7 @@ export function AuthScreen({
   onOpenWebsite: () => void;
 }) {
   const L = TXT[lang];
+  const [view, setView] = useState<'welcome' | 'form'>(pendingInvite ? 'form' : initialView);
   const [isSignup, setIsSignup] = useState(false);
   const [awake, setAwake] = useState(false);
   const [nameInput, setNameInput] = useState(userName);
@@ -154,21 +157,49 @@ export function AuthScreen({
 
       {/* Standalone State-Aware Cat Mascot (Sleeps zZz -> Wakes on Input Focus) */}
       <div className="mt-2 text-center">
-        <StandaloneCatMascot mode={awake ? 'wake' : 'sleep'} />
-        <h1 className="font-fun text-[32px] font-bold leading-tight mt-1 mb-0" style={{ color: 'var(--ink)' }} dir="ltr">
+        <StandaloneCatMascot mode={view === 'form' && awake ? 'wake' : 'sleep'} />
+        <h1 className="font-fun text-[34px] font-bold leading-tight mt-1 mb-0" style={{ color: 'var(--ink)' }} dir="ltr">
           Focuzzz
         </h1>
-        <p className="text-[12.5px] mt-1 mb-0 mx-auto max-w-[290px] leading-relaxed" style={{ color: 'var(--muted)' }}>
-          {pendingInvite ? L.authGateInvite : L.tagline}
+        <p className="text-[12.5px] mt-1.5 mb-0 mx-auto max-w-[290px] leading-relaxed" style={{ color: 'var(--muted)' }}>
+          {pendingInvite ? L.authGateInvite : view === 'welcome' ? L.welcomeSub : L.tagline}
         </p>
       </div>
 
-      {/* Theme-Adaptive Pathly Login / Sign Up Form */}
-      <form
-        onSubmit={handleSubmit}
-        onFocus={() => setAwake(true)}
-        className="card-panel mt-3.5 p-4 rounded-[26px] flex flex-col gap-2.5"
-      >
+      {view === 'welcome' ? (
+        <div className="mt-5 flex flex-col gap-3">
+          <div className="card-panel p-4 rounded-[26px] flex flex-col gap-2.5">
+            <button
+              type="button"
+              id="welcome-signin-btn"
+              onClick={() => {
+                setAwake(true);
+                setView('form');
+              }}
+              className="primary-btn w-full h-12 rounded-2xl font-fun text-sm font-bold cursor-pointer"
+            >
+              {L.welcomePrimaryBtn}
+            </button>
+            <button
+              type="button"
+              id="guest-demo-btn"
+              onClick={onContinueGuest}
+              className="card-panel press w-full h-11 rounded-2xl text-xs font-bold cursor-pointer"
+              style={{ color: 'var(--ink)', borderColor: 'var(--line-strong)' }}
+            >
+              {L.guestDemo}
+            </button>
+          </div>
+          <WebCalloutCard text={L.webBannerText} btnLabel={L.webBannerBtn} onOpen={onOpenWebsite} compact />
+        </div>
+      ) : (
+        <>
+          {/* Theme-Adaptive Pathly Login / Sign Up Form */}
+          <form
+            onSubmit={handleSubmit}
+            onFocus={() => setAwake(true)}
+            className="card-panel mt-3.5 p-4 rounded-[26px] flex flex-col gap-2.5"
+          >
         {isSignup && (
           <>
             <input
@@ -288,18 +319,20 @@ export function AuthScreen({
         </button>
       </form>
 
-      <div>
-        <button
-          type="button"
-          id="guest-demo-btn"
-          onClick={onContinueGuest}
-          className="press mt-3 w-full h-11 rounded-2xl text-xs font-bold cursor-pointer"
-          style={{ background: 'var(--soft)', border: '1px dashed var(--line-strong)', color: 'var(--ink)' }}
-        >
-          {L.guestDemo}
-        </button>
-        <WebCalloutCard text={L.webBannerText} btnLabel={L.webBannerBtn} onOpen={onOpenWebsite} compact />
-      </div>
+          <div>
+            <button
+              type="button"
+              id="guest-demo-btn"
+              onClick={onContinueGuest}
+              className="press mt-3 w-full h-11 rounded-2xl text-xs font-bold cursor-pointer"
+              style={{ background: 'var(--soft)', border: '1px dashed var(--line-strong)', color: 'var(--ink)' }}
+            >
+              {L.guestDemo}
+            </button>
+            <WebCalloutCard text={L.webBannerText} btnLabel={L.webBannerBtn} onOpen={onOpenWebsite} compact />
+          </div>
+        </>
+      )}
     </div>
   );
 }

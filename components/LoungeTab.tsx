@@ -15,6 +15,7 @@ function fmtHMS(sec: number) {
 
 export function LoungeTab({
   lang,
+  isGuest,
   activeRoom,
   members,
   chatMsgs,
@@ -22,6 +23,7 @@ export function LoungeTab({
   privacy,
   hideAllRanks,
   loungeSeg,
+  onSignInNow,
   onChangeSeg,
   onToggleRanks,
   onOpenRooms,
@@ -31,6 +33,7 @@ export function LoungeTab({
   onJoinFriendRoom,
 }: {
   lang: LangKey;
+  isGuest: boolean;
   activeRoom: StudyRoom | null;
   members: RoomMember[];
   chatMsgs: ChatMessage[];
@@ -38,6 +41,7 @@ export function LoungeTab({
   privacy: PrivacySettings;
   hideAllRanks: boolean;
   loungeSeg: 'members' | 'prod' | 'chat';
+  onSignInNow: () => void;
   onChangeSeg: (s: 'members' | 'prod' | 'chat') => void;
   onToggleRanks: () => void;
   onOpenRooms: () => void;
@@ -65,26 +69,57 @@ export function LoungeTab({
           {L.studyRoom}
         </span>
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onOpenFriends}
-            className="card-panel press h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer"
-            style={{ color: 'var(--a2)', borderColor: 'var(--a1)' }}
-          >
-            + {L.addFriend}
-          </button>
-          <button
-            type="button"
-            onClick={onOpenRooms}
-            className="card-panel press h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer"
-            style={{ color: 'var(--ink)' }}
-          >
-            {L.allRooms}
-          </button>
+          {isGuest ? (
+            <button
+              type="button"
+              onClick={onSignInNow}
+              className="primary-btn h-7 px-3 rounded-full text-[11px] font-bold cursor-pointer"
+            >
+              {L.signInNow}
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={onOpenFriends}
+                className="card-panel press h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer"
+                style={{ color: 'var(--a2)', borderColor: 'var(--a1)' }}
+              >
+                + {L.addFriend}
+              </button>
+              <button
+                type="button"
+                onClick={onOpenRooms}
+                className="card-panel press h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer"
+                style={{ color: 'var(--ink)' }}
+              >
+                {L.allRooms}
+              </button>
+            </>
+          )}
         </div>
       </div>
 
-      {!activeRoom ? (
+      {isGuest ? (
+        <div
+          id="lounge-guest-lock"
+          className="card-panel anim-up p-6 rounded-3xl text-center mt-6"
+          style={{ borderColor: 'var(--line-strong)', boxShadow: '0 0 30px var(--halo)' }}
+        >
+          <StandaloneCatMascot mode="sleep" compact />
+          <h1 className="font-ed text-xl font-bold mt-2 mb-0">{L.loungeLockTitle}</h1>
+          <p className="text-xs mt-2 mb-0 leading-relaxed" style={{ color: 'var(--muted)' }}>
+            {L.loungeLockSub}
+          </p>
+          <button
+            type="button"
+            onClick={onSignInNow}
+            className="primary-btn mt-5 w-full h-11 rounded-2xl text-xs font-bold cursor-pointer"
+          >
+            {L.signInNowBtn}
+          </button>
+        </div>
+      ) : !activeRoom ? (
         <div className="card-panel p-6 rounded-3xl text-center mt-5">
           <StandaloneCatMascot mode="sleep" compact />
           <h1 className="font-ed text-xl font-bold mt-2 mb-0">{L.emptyRoomsTitle}</h1>

@@ -110,8 +110,8 @@ export function PulseTab({
           <button
             type="button"
             onClick={onSignOut}
-            className="card-panel press h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer"
-            style={{ color: 'var(--muted)' }}
+            className={`${isGuest ? 'primary-btn' : 'card-panel press'} h-7 px-3 rounded-full text-[11px] font-bold cursor-pointer`}
+            style={isGuest ? undefined : { color: 'var(--muted)' }}
           >
             {isGuest ? L.signInNow : L.signOut}
           </button>

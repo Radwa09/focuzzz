@@ -9,10 +9,12 @@ import { MiniPlayerLesson } from './YouTubeMiniPlayer';
 
 export function TasksTab({
   lang,
+  isGuest,
   tasks,
   courses,
   skills,
   activeTaskId,
+  onSignInNow,
   onToggleDone,
   onDeleteTask,
   onSaveTask,
@@ -20,10 +22,12 @@ export function TasksTab({
   onWatchLesson,
 }: {
   lang: LangKey;
+  isGuest: boolean;
   tasks: TaskItem[];
   courses: CommunityCourse[];
   skills: LiveSkill[];
   activeTaskId: string | null;
+  onSignInNow: () => void;
   onToggleDone: (id: string) => void;
   onDeleteTask: (id: string) => void;
   onSaveTask: (task: TaskItem) => void;
@@ -212,9 +216,20 @@ export function TasksTab({
         <span className="font-mono-ed text-[10.5px] uppercase" style={{ color: 'var(--muted)' }}>
           {L.tasksScreen}
         </span>
-        <span className="font-mono-ed text-xs font-bold" style={{ color: 'var(--a2)' }}>
-          {doneCount}/{tasks.length}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="font-sans tabular-nums text-xs font-bold" style={{ color: 'var(--a2)' }}>
+            {doneCount}/{tasks.length}
+          </span>
+          {isGuest && (
+            <button
+              type="button"
+              onClick={onSignInNow}
+              className="primary-btn h-7 px-3 rounded-full text-[11px] font-bold cursor-pointer"
+            >
+              {L.signInNow}
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="flex items-center justify-between gap-2 mt-3.5">

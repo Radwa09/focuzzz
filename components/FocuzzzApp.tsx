@@ -70,6 +70,7 @@ import { MiniPlayerLesson } from './YouTubeMiniPlayer';
 export function FocuzzzApp() {
   // Real Pathly Auth & User Profile (Zero Mock Users)
   const [auth, setAuth] = useState<AuthMode>('login');
+  const [authInitialView, setAuthInitialView] = useState<'welcome' | 'form'>('welcome');
   const [supaUser, setSupaUser] = useState<User | null>(null);
   const [userName, setUserName] = useState('');
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
@@ -155,6 +156,12 @@ export function FocuzzzApp() {
     if (typeof window !== 'undefined') {
       window.open(PATHLY_APP_ORIGIN, '_blank', 'noopener,noreferrer');
     }
+  };
+
+  const openSignInForm = () => {
+    setAuthGateOpen(false);
+    setAuthInitialView('form');
+    setAuth('login');
   };
 
   const hydrateUserData = async (u: User | null) => {
@@ -617,6 +624,7 @@ export function FocuzzzApp() {
               userName={userName}
               avatarIdx={avatarIdx}
               pendingInvite={pendingInvite}
+              initialView={authInitialView}
               onPickAvatar={(idx) => {
                 setAvatarIdx(idx);
                 saveStore('guest_av', idx);
@@ -659,6 +667,7 @@ export function FocuzzzApp() {
                   onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
                   onGoTasks={() => setTab('tasks')}
                   onGoPulse={() => setTab('pulse')}
+                  onSignInNow={openSignInForm}
                   onSwitchTask={() => {
                     setRun(false);
                     setStopped(false);
@@ -710,10 +719,12 @@ export function FocuzzzApp() {
               {tab === 'tasks' && (
                 <TasksTab
                   lang={lang}
+                  isGuest={isGuest}
                   tasks={tasks}
                   courses={courses}
                   skills={liveSkills}
                   activeTaskId={activeTaskId}
+                  onSignInNow={openSignInForm}
                   onToggleDone={(id) => {
                     const target = tasks.find((t) => t.id === id);
                     if (!target) return;
@@ -747,6 +758,7 @@ export function FocuzzzApp() {
               {tab === 'lounge' && (
                 <LoungeTab
                   lang={lang}
+                  isGuest={isGuest}
                   activeRoom={activeRoom}
                   members={roomMembers}
                   chatMsgs={chatMsgs}
@@ -754,6 +766,7 @@ export function FocuzzzApp() {
                   privacy={privacy}
                   hideAllRanks={hideAllRanks}
                   loungeSeg={loungeSeg}
+                  onSignInNow={openSignInForm}
                   onChangeSeg={setLoungeSeg}
                   onToggleRanks={() => setHideAllRanks((v) => !v)}
                   onOpenRooms={() => setRoomsModalOpen(true)}
@@ -788,9 +801,9 @@ export function FocuzzzApp() {
               {tab === 'path' && (
                 <CoursesTab
                   lang={lang}
+                  isGuest={isGuest}
                   communityCourses={courses}
-                  track={liveTrack}
-                  skills={liveSkills}
+                  onSignInNow={openSignInForm}
                   onOpenUpload={() => requireAuth('upload', () => setUploadCourseOpen(true))}
                   onToggleEnroll={(id) => {
                     const next = courses.map((c) => (c.id === id ? { ...c, enrolled: !c.enrolled } : c));
@@ -826,7 +839,6 @@ export function FocuzzzApp() {
                     showToast(L.taskLinkedToast.replace('{t}', ls.title[lang]));
                   }}
                   onWatchLesson={handleOpenMiniPlayer}
-                  onOpenSkill={(sk) => setOpenSkill(sk)}
                   onOpenWebsite={openPathlyWebsite}
                 />
               )}
@@ -853,8 +865,13 @@ export function FocuzzzApp() {
                   onPickLang={setLang}
                   onSignOut={async () => {
                     setRun(false);
-                    if (supaUser) await signOutUser();
-                    setSupaUser(null);
+                    if (supaUser) {
+                      await signOutUser();
+                      setSupaUser(null);
+                      setAuthInitialView('welcome');
+                    } else {
+                      setAuthInitialView('form');
+                    }
                     setAuth('login');
                   }}
                   onOpenWebsite={openPathlyWebsite}
@@ -881,10 +898,7 @@ export function FocuzzzApp() {
                     type="button"
                     data-nav={t.k}
                     aria-current={on ? 'page' : undefined}
-                    onClick={() => {
-                      if (t.k === 'lounge') requireAuth('lounge', () => setTab('lounge'));
-                      else setTab(t.k);
-                    }}
+                    onClick={() => setTab(t.k)}
                     className="press flex-1 min-w-0 min-h-[48px] px-1 rounded-[16px] flex flex-col items-center justify-center gap-0.5 border-0 cursor-pointer"
                     style={{
                       background: on ? 'var(--soft)' : 'transparent',
@@ -916,10 +930,7 @@ export function FocuzzzApp() {
           <AuthGateModal
             lang={lang}
             hasInvite={Boolean(pendingInvite)}
-            onSignIn={() => {
-              setAuthGateOpen(false);
-              setAuth('login');
-            }}
+            onSignIn={openSignInForm}
             onClose={() => {
               setAuthGateOpen(false);
               setPendingAction(null);

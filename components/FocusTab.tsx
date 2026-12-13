@@ -55,6 +55,7 @@ export function FocusTab({
   onToggleLang,
   onGoTasks,
   onGoPulse,
+  onSignInNow,
   onSwitchTask,
   onWatchLesson,
   onCloseMiniPlayer,
@@ -92,6 +93,7 @@ export function FocusTab({
   onToggleLang: () => void;
   onGoTasks: () => void;
   onGoPulse: () => void;
+  onSignInNow: () => void;
   onSwitchTask: () => void;
   onWatchLesson: (lesson: MiniPlayerLesson) => void;
   onCloseMiniPlayer: () => void;
@@ -245,6 +247,15 @@ export function FocusTab({
           </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
+          {isGuest && (
+            <button
+              type="button"
+              onClick={onSignInNow}
+              className="primary-btn h-8 px-2.5 rounded-full text-[11px] font-bold cursor-pointer"
+            >
+              {L.signInNow}
+            </button>
+          )}
           <button
             type="button"
             id="theme-pill-btn"

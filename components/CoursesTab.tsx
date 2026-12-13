@@ -3,33 +3,31 @@
 import React, { useState } from 'react';
 import { STRUCTURED_COURSES, SUBJECTS } from '@/data/courses';
 import { TXT } from '@/data/i18n';
-import { CommunityCourse, LangKey, LiveSkill, LiveTrack, YouTubeLesson } from '@/types/focuzzz';
-import { StandaloneCatMascot, WebCalloutCard } from './MascotAndAvatars';
+import { CommunityCourse, LangKey, YouTubeLesson } from '@/types/focuzzz';
+import { StandaloneCatMascot } from './MascotAndAvatars';
 import { MiniPlayerLesson } from './YouTubeMiniPlayer';
 
 export function CoursesTab({
   lang,
+  isGuest,
   communityCourses,
-  track,
-  skills,
+  onSignInNow,
   onOpenUpload,
   onToggleEnroll,
   onAddCourseToTasks,
   onAddLessonToTasks,
   onWatchLesson,
-  onOpenSkill,
   onOpenWebsite,
 }: {
   lang: LangKey;
+  isGuest: boolean;
   communityCourses: CommunityCourse[];
-  track: LiveTrack | null;
-  skills: LiveSkill[];
+  onSignInNow: () => void;
   onOpenUpload: () => void;
   onToggleEnroll: (id: string) => void;
   onAddCourseToTasks: (c: CommunityCourse) => void;
   onAddLessonToTasks: (ls: YouTubeLesson) => void;
   onWatchLesson: (lesson: MiniPlayerLesson) => void;
-  onOpenSkill: (skill: LiveSkill) => void;
   onOpenWebsite: () => void;
 }) {
   const L = TXT[lang];
@@ -52,30 +50,35 @@ export function CoursesTab({
     (c) => !q || c.title.toLowerCase().includes(q) || c.desc.toLowerCase().includes(q) || c.cat.toLowerCase().includes(q)
   );
 
-  const filteredSkills = skills.filter(
-    (s) => !q || s.title.toLowerCase().includes(q) || s.description.toLowerCase().includes(q) || s.slug.toLowerCase().includes(q)
-  );
-
-  const doneCount = skills.filter((s) => s.done).length;
-  const pct = skills.length > 0 ? Math.round((doneCount / skills.length) * 100) : 0;
-
   return (
     <div>
       <div className="flex items-center justify-between gap-2 pb-3" style={{ borderBottom: '1px solid var(--line)' }}>
         <span className="font-mono-ed text-[10.5px] uppercase" style={{ color: 'var(--muted)' }}>
-          {L.coursesScreen}
+          {L.coursesOnlyScreen}
         </span>
-        <button
-          type="button"
-          id="upload-course-btn"
-          onClick={onOpenUpload}
-          className="primary-btn h-8 px-3 rounded-full text-[11px] font-bold cursor-pointer"
-        >
-          {L.uploadCourseBtn}
-        </button>
+        <div className="flex items-center gap-1.5">
+          {isGuest && (
+            <button
+              type="button"
+              onClick={onSignInNow}
+              className="primary-btn h-7 px-3 rounded-full text-[11px] font-bold cursor-pointer"
+            >
+              {L.signInNow}
+            </button>
+          )}
+          <button
+            type="button"
+            id="upload-course-btn"
+            onClick={onOpenUpload}
+            className="card-panel press h-7 px-2.5 rounded-full text-[11px] font-bold cursor-pointer"
+            style={{ color: 'var(--a2)', borderColor: 'var(--a1)' }}
+          >
+            {L.uploadCourseBtn}
+          </button>
+        </div>
       </div>
 
-      <h1 className="font-ed text-[25px] font-semibold leading-tight mt-3 mb-0">{L.coursesTitle}</h1>
+      <h1 className="font-ed text-[25px] font-semibold leading-tight mt-3 mb-0">{L.coursesOnlyTitle}</h1>
 
       <input
         type="search"
@@ -108,11 +111,11 @@ export function CoursesTab({
         })}
       </div>
 
-      {/* Real Structured Subjects & Arabic YouTube Courses */}
+      {/* Individual Courses & Video Lessons */}
       <div className="mt-4">
         <div className="flex items-baseline justify-between mb-2">
           <h2 className="font-ed text-[19px] font-semibold m-0">{L.subjectsHeading}</h2>
-          <span className="font-mono-ed text-[11px]" style={{ color: 'var(--a2)' }}>
+          <span className="font-sans tabular-nums text-[11px] font-semibold" style={{ color: 'var(--a2)' }}>
             {filteredStructured.length}
           </span>
         </div>
@@ -124,7 +127,7 @@ export function CoursesTab({
                 <span className="px-2 py-0.5 rounded-md text-[10px] font-bold" style={{ background: 'var(--soft)', color: 'var(--a2)' }}>
                   {course.level[lang]}
                 </span>
-                <span className="font-mono-ed text-[10px]" style={{ color: 'var(--muted)' }}>
+                <span className="font-sans tabular-nums text-[10px]" style={{ color: 'var(--muted)' }}>
                   {course.totalDuration}
                 </span>
               </div>
@@ -162,7 +165,7 @@ export function CoursesTab({
                         <div className="text-[11.5px] font-semibold truncate" style={{ color: 'var(--ink)' }}>
                           {ls.title[lang]}
                         </div>
-                        <div className="font-mono-ed text-[10px]" style={{ color: 'var(--muted)' }}>
+                        <div className="font-sans tabular-nums text-[10px]" style={{ color: 'var(--muted)' }}>
                           {ls.duration}
                         </div>
                       </div>
@@ -183,11 +186,11 @@ export function CoursesTab({
         </div>
       </div>
 
-      {/* Real User-Uploaded / Community Courses (No Fake Seeded Courses) */}
+      {/* Community / User-Uploaded Courses */}
       <div className="mt-6">
         <div className="flex items-baseline justify-between mb-2">
           <h2 className="font-ed text-[19px] font-semibold m-0">{L.communityCourses}</h2>
-          <span className="font-mono-ed text-[11px]" style={{ color: 'var(--a2)' }}>
+          <span className="font-sans tabular-nums text-[11px] font-semibold" style={{ color: 'var(--a2)' }}>
             {filteredCommunity.length}
           </span>
         </div>
@@ -272,52 +275,17 @@ export function CoursesTab({
         )}
       </div>
 
-      {/* Live Pathly Roadmap Skills (Fetched Directly from Supabase `tracks` & `skills` tables!) */}
-      {skills.length > 0 && (
-        <div className="mt-6">
-          <div className="flex items-baseline justify-between mb-2">
-            <h2 className="font-ed text-[19px] font-semibold m-0">
-              {track ? (lang === 'ar' ? track.title : track.titleEn) : L.builtinPath}
-            </h2>
-            <span className="font-mono-ed text-xs font-semibold" style={{ color: 'var(--a2)' }}>
-              {pct}%
-            </span>
-          </div>
-          <div className="flex flex-col gap-2">
-            {filteredSkills.map((sk) => (
-              <button
-                key={sk.id}
-                type="button"
-                onClick={() => onOpenSkill(sk)}
-                className="card-panel press w-full px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-2 text-start cursor-pointer"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{
-                      background: sk.done ? 'var(--a1)' : 'transparent',
-                      border: `1.5px solid ${sk.done ? 'var(--a1)' : 'var(--muted)'}`,
-                    }}
-                  />
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold truncate" style={{ color: 'var(--ink)' }}>
-                      {sk.title}
-                    </div>
-                    <div className="text-[10.5px] truncate" style={{ color: 'var(--muted)' }}>
-                      {sk.description}
-                    </div>
-                  </div>
-                </div>
-                <span className="font-mono-ed text-[10px] shrink-0" style={{ color: 'var(--a2)' }}>
-                  ↗
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <WebCalloutCard text={L.webBannerText} btnLabel={L.webBannerBtn} onOpen={onOpenWebsite} />
+      {/* Subtle Non-Intrusive Pathly Web Roadmaps Footer Note */}
+      <div className="mt-6 text-center">
+        <button
+          type="button"
+          onClick={onOpenWebsite}
+          className="bg-transparent border-0 text-[11px] leading-relaxed cursor-pointer underline-offset-4 hover:underline"
+          style={{ color: 'var(--muted)' }}
+        >
+          {L.roadmapFooterNote}
+        </button>
+      </div>
     </div>
   );
 }
