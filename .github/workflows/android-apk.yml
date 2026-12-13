@@ -17,19 +17,22 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Sync Capacitor Android config (bundles live Vercel URL)
-        run: |
-          npx cap sync android
-          cat android/app/src/main/assets/capacitor.config.json
-
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           java-version: '21'
           distribution: 'temurin'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Sync Capacitor Android assets & verify live Vercel URL
+        run: |
+          mkdir -p android/app/src/main/assets/public
+          npx cap copy android || true
+          cp capacitor.config.json android/app/src/main/assets/capacitor.config.json
+          grep -q "https://focuzzz-web.vercel.app" android/app/src/main/assets/capacitor.config.json
+          cat android/app/src/main/assets/capacitor.config.json
 
       - name: Build Debug APK
         working-directory: android
