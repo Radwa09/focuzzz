@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useState } from 'react';
+import { User } from '@supabase/supabase-js';
 import { THEMES, TXT } from '@/data/i18n';
 import { AVATAR_PRESETS } from '@/data/rooms';
+import { signInWithEmail, signInWithGoogle, signUpWithEmail } from '@/lib/focuzzzBackend';
 import { LangKey, ThemeKey } from '@/types/focuzzz';
 import { AvatarSVG, StandaloneCatMascot, WebCalloutCard } from './MascotAndAvatars';
 
@@ -11,32 +13,77 @@ export function AuthScreen({
   theme,
   userName,
   avatarIdx,
+  pendingInvite,
   onPickAvatar,
   onOpenThemeSheet,
   onToggleLang,
-  onEnterApp,
+  onAuthSuccess,
+  onContinueGuest,
   onOpenWebsite,
 }: {
   lang: LangKey;
   theme: ThemeKey;
   userName: string;
   avatarIdx: number;
+  pendingInvite?: string | null;
   onPickAvatar: (idx: number) => void;
   onOpenThemeSheet: () => void;
   onToggleLang: () => void;
-  onEnterApp: (name?: string) => void;
+  onAuthSuccess: (user: User, name?: string) => void;
+  onContinueGuest: () => void;
   onOpenWebsite: () => void;
 }) {
   const L = TXT[lang];
   const [isSignup, setIsSignup] = useState(false);
   const [awake, setAwake] = useState(false);
   const [nameInput, setNameInput] = useState(userName);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const activeThemeObj = THEMES.find((t) => t.k === theme) || THEMES[0];
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAwake(true);
-    onEnterApp(nameInput.trim() || undefined);
+    setErrorMsg(null);
+    setInfoMsg(null);
+    if (!email.trim() || !password.trim()) {
+      setErrorMsg(lang === 'ar' ? 'يرجى إدخال البريد الإلكتروني وكلمة المرور.' : 'Please enter your email and password.');
+      return;
+    }
+    setLoading(true);
+    if (isSignup) {
+      const res = await signUpWithEmail(email.trim(), password, nameInput.trim(), avatarIdx);
+      setLoading(false);
+      if (res.error) {
+        setErrorMsg(res.error);
+      } else if (res.needsEmailConfirm) {
+        setInfoMsg(L.authConfirmEmail);
+      } else if (res.user) {
+        onAuthSuccess(res.user, nameInput.trim() || undefined);
+      }
+    } else {
+      const res = await signInWithEmail(email.trim(), password);
+      setLoading(false);
+      if (res.error) {
+        setErrorMsg(res.error);
+      } else if (res.user) {
+        onAuthSuccess(res.user);
+      }
+    }
+  };
+
+  const handleGoogle = async () => {
+    setAwake(true);
+    setErrorMsg(null);
+    setLoading(true);
+    const { error } = await signInWithGoogle();
+    if (error) {
+      setLoading(false);
+      setErrorMsg(error);
+    }
   };
 
   return (
@@ -80,19 +127,19 @@ export function AuthScreen({
       {/* Standalone State-Aware Cat Mascot (Sleeps zZz -> Wakes on Input Focus) */}
       <div className="mt-2 text-center">
         <StandaloneCatMascot mode={awake ? 'wake' : 'sleep'} />
-        <h1 className="font-fun text-[34px] font-bold leading-tight mt-1 mb-0" style={{ color: 'var(--ink)' }} dir="ltr">
+        <h1 className="font-fun text-[32px] font-bold leading-tight mt-1 mb-0" style={{ color: 'var(--ink)' }} dir="ltr">
           Focuzzz
         </h1>
-        <p className="text-[13px] mt-1 mb-0 mx-auto max-w-[290px] leading-relaxed" style={{ color: 'var(--muted)' }}>
-          {L.tagline}
+        <p className="text-[12.5px] mt-1 mb-0 mx-auto max-w-[290px] leading-relaxed" style={{ color: 'var(--muted)' }}>
+          {pendingInvite ? L.authGateInvite : L.tagline}
         </p>
       </div>
 
-      {/* Theme-Adaptive Login / Sign Up Form */}
+      {/* Theme-Adaptive Pathly Login / Sign Up Form */}
       <form
         onSubmit={handleSubmit}
         onFocus={() => setAwake(true)}
-        className="card-panel mt-4 p-4 rounded-[26px] flex flex-col gap-2.5"
+        className="card-panel mt-3.5 p-4 rounded-[26px] flex flex-col gap-2.5"
       >
         {isSignup && (
           <>
@@ -114,13 +161,13 @@ export function AuthScreen({
                     key={idx}
                     type="button"
                     onClick={() => onPickAvatar(idx)}
-                    className="press w-12 h-12 rounded-full p-0 overflow-hidden cursor-pointer bg-transparent"
+                    className="press w-11 h-11 rounded-full p-0 overflow-hidden cursor-pointer bg-transparent"
                     style={{
                       border: `2px solid ${avatarIdx === idx ? 'var(--a1)' : 'var(--line)'}`,
                       boxShadow: avatarIdx === idx ? '0 0 16px var(--halo)' : 'none',
                     }}
                   >
-                    <AvatarSVG look={av} size={48} mood="focus" />
+                    <AvatarSVG look={av} size={44} mood="focus" />
                   </button>
                 ))}
               </div>
@@ -131,6 +178,8 @@ export function AuthScreen({
         <input
           id="auth-email"
           type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
           placeholder={L.emailPh}
           className="h-11 rounded-xl px-3.5 text-sm"
           style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
@@ -138,18 +187,37 @@ export function AuthScreen({
         <input
           id="auth-pass"
           type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
           placeholder={L.passPh}
           className="h-11 rounded-xl px-3.5 text-sm"
           style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
         />
-        <button type="submit" className="primary-btn h-11 rounded-xl font-fun text-sm font-bold cursor-pointer mt-1">
-          {isSignup ? L.signupBtn : L.loginBtn}
+
+        {errorMsg && (
+          <div className="text-[11.5px] px-3 py-2 rounded-xl" style={{ background: 'rgba(244,63,94,0.14)', color: '#FDA4AF' }}>
+            {errorMsg}
+          </div>
+        )}
+        {infoMsg && (
+          <div className="text-[11.5px] px-3 py-2 rounded-xl" style={{ background: 'var(--soft)', color: 'var(--a2)' }}>
+            {infoMsg}
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={loading}
+          className="primary-btn h-11 rounded-xl font-fun text-sm font-bold cursor-pointer mt-0.5 disabled:opacity-60"
+        >
+          {loading ? L.authLoading : isSignup ? L.signupBtn : L.loginBtn}
         </button>
 
         <button
           type="button"
-          onClick={() => onEnterApp()}
-          className="card-panel press h-10 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+          disabled={loading}
+          onClick={handleGoogle}
+          className="card-panel press h-10 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
           style={{ color: 'var(--ink)', borderColor: 'var(--line-strong)' }}
         >
           <svg width="15" height="15" viewBox="0 0 24 24">
@@ -163,7 +231,11 @@ export function AuthScreen({
 
         <button
           type="button"
-          onClick={() => setIsSignup((v) => !v)}
+          onClick={() => {
+            setIsSignup((v) => !v);
+            setErrorMsg(null);
+            setInfoMsg(null);
+          }}
           className="bg-transparent border-0 text-xs font-semibold cursor-pointer py-1"
           style={{ color: 'var(--a2)' }}
         >
@@ -175,13 +247,68 @@ export function AuthScreen({
         <button
           type="button"
           id="guest-demo-btn"
-          onClick={() => onEnterApp()}
+          onClick={onContinueGuest}
           className="press mt-3 w-full h-11 rounded-2xl text-xs font-bold cursor-pointer"
           style={{ background: 'var(--soft)', border: '1px dashed var(--line-strong)', color: 'var(--ink)' }}
         >
           {L.guestDemo}
         </button>
         <WebCalloutCard text={L.webBannerText} btnLabel={L.webBannerBtn} onOpen={onOpenWebsite} compact />
+      </div>
+    </div>
+  );
+}
+
+/** Friendly Sleeping Cat Auth Gate shown to Guests when tapping Lounge, Add Friend, or Upload Public Course */
+export function AuthGateModal({
+  lang,
+  hasInvite,
+  onSignIn,
+  onClose,
+}: {
+  lang: LangKey;
+  hasInvite?: boolean;
+  onSignIn: () => void;
+  onClose: () => void;
+}) {
+  const L = TXT[lang];
+  return (
+    <div id="auth-gate-modal" className="absolute inset-0 z-50 flex items-center justify-center p-5">
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Close"
+        className="absolute inset-0 bg-black/72 backdrop-blur-sm border-0 cursor-pointer"
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="card-panel anim-up relative z-10 w-full max-w-[340px] rounded-3xl p-5 text-center"
+        style={{ borderColor: 'var(--line-strong)', boxShadow: '0 24px 64px rgba(0,0,0,0.65), 0 0 36px var(--halo)' }}
+      >
+        <StandaloneCatMascot mode="sleep" compact />
+        <h2 className="font-ed text-xl font-bold mt-2 mb-0">{L.authGateTitle}</h2>
+        <p className="text-xs mt-1.5 mb-0 leading-relaxed" style={{ color: 'var(--muted)' }}>
+          {hasInvite ? L.authGateInvite : L.authGateSub}
+        </p>
+        <div className="flex flex-col gap-2 mt-4">
+          <button
+            type="button"
+            id="auth-gate-cta"
+            onClick={onSignIn}
+            className="primary-btn w-full h-11 rounded-xl text-xs font-bold cursor-pointer"
+          >
+            {L.authGateCta}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="card-panel press w-full h-10 rounded-xl text-xs font-semibold cursor-pointer"
+            style={{ color: 'var(--muted)' }}
+          >
+            {L.authGateLater}
+          </button>
+        </div>
       </div>
     </div>
   );

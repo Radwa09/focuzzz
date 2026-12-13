@@ -1,13 +1,18 @@
 'use client';
 
 import React from 'react';
-import { TXT, WEEK_HOURS } from '@/data/i18n';
+import { TXT } from '@/data/i18n';
+import { ComputedFocusStats } from '@/lib/focuzzzBackend';
 import { LangKey, PrivacySettings } from '@/types/focuzzz';
 import { WebCalloutCard } from './MascotAndAvatars';
 
 export function PulseTab({
   lang,
   privacy,
+  stats,
+  doneTasksCount,
+  totalTasksCount,
+  isGuest,
   onTogglePrivacy,
   onOpenFriends,
   onOpenThemeSheet,
@@ -17,6 +22,10 @@ export function PulseTab({
 }: {
   lang: LangKey;
   privacy: PrivacySettings;
+  stats: ComputedFocusStats;
+  doneTasksCount: number;
+  totalTasksCount: number;
+  isGuest: boolean;
   onTogglePrivacy: (k: keyof PrivacySettings) => void;
   onOpenFriends: () => void;
   onOpenThemeSheet: () => void;
@@ -26,8 +35,13 @@ export function PulseTab({
 }) {
   const L = TXT[lang];
   const ar = lang === 'ar';
-  const max = 6.5;
+  const max = Math.max(4, ...stats.weekHours);
   const H = 96;
+  const hrs = Math.floor(stats.todayMinutes / 60);
+  const mins = stats.todayMinutes % 60;
+  const todayLabel = ar ? `${hrs} س ${String(mins).padStart(2, '0')} د` : `${hrs}h ${String(mins).padStart(2, '0')}m`;
+  const weekSum = stats.weekHours.reduce((a, b) => a + b, 0);
+  const weekAvg = weekSum / 7;
 
   const toggles: Array<[keyof PrivacySettings, string, string]> = [
     ['broadcastLive', L.t1, L.d1],
@@ -57,7 +71,7 @@ export function PulseTab({
             className="card-panel press h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer"
             style={{ color: 'var(--muted)' }}
           >
-            {L.signOut}
+            {isGuest ? L.signInNow : L.signOut}
           </button>
         </div>
       </div>
@@ -70,16 +84,16 @@ export function PulseTab({
             <div className="font-mono-ed text-[10.5px] uppercase" style={{ color: 'var(--muted)' }}>
               {L.today}
             </div>
-            <div dir="ltr" className="font-ed text-[38px] leading-none mt-1 text-start">
-              {ar ? '3 س 05 د' : '3h 05m'}
+            <div dir="ltr" className="font-ed text-[36px] leading-none mt-1 text-start">
+              {todayLabel}
             </div>
           </div>
           <div className="text-end">
             <div className="font-mono-ed text-xs font-semibold" style={{ color: 'var(--a2)' }}>
-              76% {L.ofGoal}
+              {stats.goalPercent}% {L.ofGoal}
             </div>
             <div className="text-[11px] mt-1" style={{ color: 'var(--muted)' }}>
-              {L.delta}
+              {stats.totalSessions} {ar ? 'جلسة مسجلة' : 'sessions logged'}
             </div>
           </div>
         </div>
@@ -88,7 +102,7 @@ export function PulseTab({
             {L.tasksDone}
           </div>
           <div dir="ltr" className="font-ed text-[28px] leading-none mt-1 text-start">
-            7 <span className="text-sm font-sans" style={{ color: 'var(--muted)' }}>/ 9</span>
+            {doneTasksCount} <span className="text-sm font-sans" style={{ color: 'var(--muted)' }}>/ {totalTasksCount}</span>
           </div>
         </div>
         <div className="card-panel p-3.5 rounded-2xl">
@@ -96,18 +110,18 @@ export function PulseTab({
             {L.streak}
           </div>
           <div className="font-ed text-[28px] leading-none mt-1">
-            🔥 12 <span className="text-xs font-sans" style={{ color: 'var(--muted)' }}>{L.nights}</span>
+            🔥 {stats.streakDays} <span className="text-xs font-sans" style={{ color: 'var(--muted)' }}>{L.nights}</span>
           </div>
         </div>
         <div className="card-panel col-span-2 p-4 rounded-2xl">
           <div className="flex justify-between items-baseline">
             <span className="font-ed text-lg font-semibold">{L.week}</span>
             <span className="font-mono-ed text-[11px]" style={{ color: 'var(--muted)' }}>
-              {L.weekTotal} · {L.avg}
+              {weekSum.toFixed(1)}h · {weekAvg.toFixed(1)}h avg
             </span>
           </div>
           <div className="flex items-end gap-2 h-[122px] mt-3.5">
-            {WEEK_HOURS.map((v, i) => {
+            {stats.weekHours.map((v, i) => {
               const today = i === 6;
               return (
                 <div key={i} className="flex-1 flex flex-col items-center justify-end gap-1.5 h-full">

@@ -39,6 +39,9 @@ export function FocusTab({
   mood,
   lofi,
   myLook,
+  goalPercent,
+  streakDays,
+  isGuest,
   activeTask,
   activeSkill,
   activeLesson,
@@ -68,6 +71,9 @@ export function FocusTab({
   mood: MoodKey;
   lofi: boolean;
   myLook: AvatarLook;
+  goalPercent: number;
+  streakDays: number;
+  isGuest: boolean;
   activeTask: TaskItem | null;
   activeSkill: string | null;
   activeLesson: MiniPlayerLesson | null;
@@ -193,7 +199,7 @@ export function FocusTab({
                 strokeWidth="2.5"
                 strokeLinecap="round"
                 strokeDasharray="122.5"
-                strokeDashoffset="29.4"
+                strokeDashoffset={(122.5 * (1 - Math.max(0.05, goalPercent / 100))).toFixed(1)}
               />
             </svg>
             <span className="absolute inset-[4px] rounded-full overflow-hidden block">
@@ -201,14 +207,19 @@ export function FocusTab({
             </span>
           </div>
           <div className="min-w-0">
-            <div className="font-fun text-[15px] font-bold leading-none truncate" dir="ltr">
-              Focuzzz
+            <div className="flex items-center gap-1.5">
+              <span className="font-fun text-[15px] font-bold leading-none truncate" dir="ltr">
+                Focuzzz
+              </span>
+              <span className="text-[9px] px-1.5 py-0.5 rounded-full font-semibold" style={{ background: 'var(--surface-2)', color: 'var(--muted)' }}>
+                {isGuest ? L.guestBadge : L.signedInBadge}
+              </span>
             </div>
             <span
               className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded-full font-mono-ed text-[10px] font-bold"
               style={{ background: 'var(--soft)', color: 'var(--a2)' }}
             >
-              🔥 12
+              🔥 {streakDays}
             </span>
           </div>
         </div>
