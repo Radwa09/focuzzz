@@ -12,6 +12,7 @@ import {
   computeFocusStats,
   createStudyRoom,
   deleteTaskItem,
+  ensureUserProfileSynced,
   extractInviteCode,
   loadCommunityCourses,
   loadPathlyTrackAndSkills,
@@ -21,6 +22,7 @@ import {
   loadTasks,
   loadUserProfile,
   loadUserStudyRooms,
+  logActivityEvent,
   migrateGuestTasksToUser,
   persistRoomMessage,
   presenceToRoomMembers,
@@ -28,6 +30,7 @@ import {
   resolveInviteRoom,
   saveCommunityCourses,
   saveTaskItem,
+  sendActiveHeartbeat,
   signOutUser,
   subscribeToStudyRoom,
   updateUserAvatar,
@@ -71,6 +74,7 @@ export function FocuzzzApp() {
   const [userName, setUserName] = useState('');
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [avatarIdx, setAvatarIdx] = useState(0);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [dailyGoalMin, setDailyGoalMin] = useState(DEFAULT_DAILY_GOAL_MINUTES);
   const [authGateOpen, setAuthGateOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState<null | 'lounge' | 'friends' | 'upload'>(null);
@@ -126,6 +130,8 @@ export function FocuzzzApp() {
   const [toast, setToast] = useState<string | null>(null);
 
   const realtimeRef = useRef<ReturnType<typeof subscribeToStudyRoom> | null>(null);
+  const loggedLoginRef = useRef<string | null>(null);
+  const loggedRoomJoinRef = useRef<string | null>(null);
   const runRef = useRef(run);
   const autoMuteRef = useRef(privacy.autoMuteChat);
   runRef.current = run;
@@ -156,6 +162,7 @@ export function FocuzzzApp() {
       setUserName(loadStore<string>('guest_name', ''));
       setPhotoUrl(loadStore<string | null>('guest_photo', null));
       setAvatarIdx(loadStore<number>('guest_av', 0));
+      setIsAdmin(false);
       setDailyGoalMin(DEFAULT_DAILY_GOAL_MINUTES);
       setSessions(await loadStudySessions(null));
       setTasks(await loadTasks(null));
@@ -169,6 +176,10 @@ export function FocuzzzApp() {
       setLiveSkills(skills);
       return;
     }
+
+    // Guaranteed profile row sync + heartbeat on login/open
+    await ensureUserProfileSynced(u);
+    sendActiveHeartbeat(u);
 
     const [profile, sess, userTasks, userRooms, userFriends, pathlyData] = await Promise.all([
       loadUserProfile(u),
@@ -185,9 +196,20 @@ export function FocuzzzApp() {
     setUserName(profile.displayName);
     setPhotoUrl(profile.avatarUrl || null);
     setAvatarIdx(profile.avatarIdx);
+    setIsAdmin(Boolean(profile.isAdmin));
     setDailyGoalMin(profile.dailyGoalMinutes);
     setSessions(sess);
     setTasks(syncedTasks);
+
+    // Log `user_logged_in` once per browser session for this user
+    if (loggedLoginRef.current !== u.id) {
+      loggedLoginRef.current = u.id;
+      logActivityEvent(u, {
+        eventType: 'user_logged_in',
+        userName: profile.displayName,
+        userAvatarUrl: profile.avatarUrl,
+      });
+    }
     setCourses(loadCommunityCourses(u));
     setRooms(userRooms);
     if (userRooms.length > 0 && !activeRoom) setActiveRoom(userRooms[0]);
@@ -256,12 +278,21 @@ export function FocuzzzApp() {
     saveStore('lang', lang);
   }, [theme, lang]);
 
+  // Active Heartbeat every 2 minutes + whenever starting a focus session
+  useEffect(() => {
+    if (!supaUser || auth !== 'app') return;
+    sendActiveHeartbeat(supaUser);
+    const id = setInterval(() => sendActiveHeartbeat(supaUser), 120_000);
+    return () => clearInterval(id);
+  }, [supaUser, auth, run]);
+
   // 4. Load 180-day room chat & subscribe to Supabase Realtime Presence/Broadcast for activeRoom
   useEffect(() => {
     if (!supaUser || auth !== 'app' || !activeRoom) {
       realtimeRef.current?.unsubscribe();
       realtimeRef.current = null;
       setLivePeers([]);
+      loggedRoomJoinRef.current = null;
       return;
     }
 
@@ -282,7 +313,24 @@ export function FocuzzzApp() {
         joinedAt: Date.now(),
       },
       {
-        onPresenceSync: (peers) => setLivePeers(peers),
+        onPresenceSync: (peers) => {
+          setLivePeers(peers);
+          // Log `room_joined` with a snapshot of who else is currently in this room!
+          const joinKey = `${supaUser.id}:${activeRoom.id}`;
+          if (loggedRoomJoinRef.current !== joinKey && peers.length > 0) {
+            loggedRoomJoinRef.current = joinKey;
+            const others = peers.filter((p) => p.userId !== supaUser.id);
+            logActivityEvent(supaUser, {
+              eventType: 'room_joined',
+              userName: myName,
+              userAvatarUrl: photoUrl,
+              roomId: activeRoom.id,
+              roomName: activeRoom.name,
+              coPresentUserIds: others.map((o) => o.userId),
+              coPresentNames: others.map((o) => o.name),
+            });
+          }
+        },
         onChatBroadcast: (msg) => {
           setChatMsgs((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
           if (!(runRef.current && autoMuteRef.current)) {
@@ -424,6 +472,16 @@ export function FocuzzzApp() {
     });
     setSessions(updatedSessions);
     if (dbError) console.warn('[Focuzzz] Session cloud sync notice:', dbError);
+    if (supaUser) {
+      logActivityEvent(supaUser, {
+        eventType: 'focus_session_completed',
+        userName: userName || supaUser.email?.split('@')[0] || L.you,
+        userAvatarUrl: photoUrl,
+        roomId: activeRoom?.id || null,
+        roomName: activeRoom?.name || null,
+        durationMinutes: loggedMin,
+      });
+    }
     const nextStats = computeFocusStats(updatedSessions, dailyGoalMin);
 
     const now = new Date();
@@ -781,6 +839,7 @@ export function FocuzzzApp() {
                   doneTasksCount={tasks.filter((t) => t.done).length}
                   totalTasksCount={tasks.length}
                   isGuest={isGuest}
+                  isAdmin={isAdmin}
                   userName={userName}
                   userEmail={supaUser?.email || null}
                   photoUrl={photoUrl}

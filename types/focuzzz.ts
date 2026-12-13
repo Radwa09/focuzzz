@@ -21,11 +21,48 @@ export interface AvatarLook {
 
 export interface UserProfile {
   id: string;
+  email?: string;
   displayName: string;
   username?: string;
   avatarUrl?: string | null;
   avatarIdx: number;
   dailyGoalMinutes: number;
+  isAdmin?: boolean;
+  createdAt?: string;
+  lastSeenAt?: string;
+}
+
+export type ActivityEventType =
+  | 'user_signed_up'
+  | 'user_logged_in'
+  | 'room_joined'
+  | 'focus_session_completed';
+
+export interface ActivityLogEntry {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail?: string;
+  userAvatarUrl?: string | null;
+  eventType: ActivityEventType;
+  roomId?: string | null;
+  roomName?: string | null;
+  coPresentUserIds: string[];
+  coPresentNames: string[];
+  durationMinutes?: number | null;
+  createdAt: string;
+}
+
+export interface AdminUserSummary {
+  id: string;
+  email: string;
+  displayName: string;
+  avatarUrl?: string | null;
+  avatarIdx: number;
+  createdAt?: string;
+  lastSeenAt?: string;
+  totalFocusMinutes: number;
+  isAdmin?: boolean;
 }
 
 export interface YouTubeLesson {

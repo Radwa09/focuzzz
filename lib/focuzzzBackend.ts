@@ -1,7 +1,10 @@
 import { RealtimeChannel, User } from '@supabase/supabase-js';
 import { loadStore, saveStore } from './storage';
-import { SUPABASE_KEY, SUPABASE_URL, getSupabaseClient } from './supabase';
+import { ADMIN_EMAIL, SUPABASE_KEY, SUPABASE_URL, getSupabaseClient } from './supabase';
 import {
+  ActivityEventType,
+  ActivityLogEntry,
+  AdminUserSummary,
   ChatMessage,
   CommunityCourse,
   FriendItem,
@@ -151,13 +154,20 @@ export async function signOutUser() {
 export async function loadUserProfile(user: User): Promise<UserProfile> {
   const meta = user.user_metadata || {};
   const metaPhoto = meta.custom_avatar_url || meta.avatar_url || meta.picture || null;
+  const emailLower = (user.email || '').trim().toLowerCase();
+  const isEnvAdmin = Boolean(ADMIN_EMAIL && emailLower && emailLower === ADMIN_EMAIL);
+
   const fallback: UserProfile = {
     id: user.id,
+    email: user.email || '',
     displayName: meta.full_name || meta.name || user.email?.split('@')[0] || 'Student',
     username: meta.username || user.email?.split('@')[0],
     avatarUrl: metaPhoto,
     avatarIdx: typeof meta.avatar_idx === 'number' ? meta.avatar_idx : 0,
     dailyGoalMinutes: DEFAULT_DAILY_GOAL_MINUTES,
+    isAdmin: isEnvAdmin,
+    createdAt: user.created_at,
+    lastSeenAt: new Date().toISOString(),
   };
 
   const sb = getSupabaseClient();
@@ -168,19 +178,173 @@ export async function loadUserProfile(user: User): Promise<UserProfile> {
       console.warn('[Focuzzz] profiles select error:', error.message);
       return fallback;
     }
-    if (!data) return fallback;
-    return {
+    if (!data) {
+      // Client-side upsert fallback if the DB trigger wasn't installed yet
+      await ensureUserProfileSynced(user, fallback.displayName, fallback.avatarUrl || null);
+      return fallback;
+    }
+    const resolved: UserProfile = {
       id: user.id,
+      email: data.email || user.email || '',
       displayName: data.display_name || data.full_name || data.username || fallback.displayName,
       username: data.username || fallback.username,
       avatarUrl: data.avatar_url || data.avatar || data.photo_url || fallback.avatarUrl,
       avatarIdx: typeof data.avatar_idx === 'number' ? data.avatar_idx : fallback.avatarIdx,
       dailyGoalMinutes: Number(data.daily_goal_minutes) || DEFAULT_DAILY_GOAL_MINUTES,
+      isAdmin: Boolean(data.is_admin) || isEnvAdmin,
+      createdAt: data.created_at || user.created_at,
+      lastSeenAt: data.last_seen_at || new Date().toISOString(),
     };
+    return resolved;
   } catch (err) {
     console.warn('[Focuzzz] loadUserProfile exception:', err);
     return fallback;
   }
+}
+
+/** Guaranteed client-side profile upsert fallback storing id, email, display_name, avatar_url, last_seen_at */
+export async function ensureUserProfileSynced(
+  user: User,
+  displayName?: string,
+  avatarUrl?: string | null
+): Promise<void> {
+  const sb = getSupabaseClient();
+  if (!sb) return;
+  const meta = user.user_metadata || {};
+  const name = displayName || meta.full_name || meta.name || user.email?.split('@')[0] || 'Student';
+  const photo = avatarUrl ?? meta.custom_avatar_url ?? meta.avatar_url ?? meta.picture ?? null;
+  const now = new Date().toISOString();
+
+  const payloads: Array<Record<string, any>> = [
+    { id: user.id, email: user.email || null, display_name: name, avatar_url: photo, last_seen_at: now },
+    { id: user.id, display_name: name, avatar_url: photo },
+    { id: user.id, avatar_url: photo },
+  ];
+
+  for (const payload of payloads) {
+    const { error } = await sb.from('profiles').upsert(payload, { onConflict: 'id' });
+    if (!error) return;
+    if (error.code === '42501') {
+      console.warn('[Focuzzz] profiles upsert blocked by RLS:', error.message);
+      return;
+    }
+  }
+}
+
+/** Active Heartbeat: updates `profiles.last_seen_at` on app open, focus start, or periodic ping */
+export async function sendActiveHeartbeat(user: User): Promise<void> {
+  const sb = getSupabaseClient();
+  if (!sb) return;
+  const now = new Date().toISOString();
+  const { error } = await sb.from('profiles').update({ last_seen_at: now }).eq('id', user.id);
+  if (error && error.code !== '42703') {
+    console.warn('[Focuzzz] heartbeat update warning:', error.message);
+  }
+}
+
+/** Activity & Co-Study Event Logger (`user_signed_up`, `user_logged_in`, `room_joined`, `focus_session_completed`) */
+export async function logActivityEvent(
+  user: User,
+  opts: {
+    eventType: ActivityEventType;
+    userName: string;
+    userAvatarUrl?: string | null;
+    roomId?: string | null;
+    roomName?: string | null;
+    coPresentUserIds?: string[];
+    coPresentNames?: string[];
+    durationMinutes?: number;
+  }
+): Promise<void> {
+  const sb = getSupabaseClient();
+  if (!sb) return;
+  const { error } = await sb.from('activity_logs').insert({
+    user_id: user.id,
+    user_name: opts.userName || user.email?.split('@')[0] || 'Student',
+    user_email: user.email || null,
+    user_avatar_url: opts.userAvatarUrl || null,
+    event_type: opts.eventType,
+    room_id: opts.roomId || null,
+    room_name: opts.roomName || null,
+    co_present_user_ids: opts.coPresentUserIds || [],
+    co_present_names: opts.coPresentNames || [],
+    duration_minutes: opts.durationMinutes ?? null,
+    created_at: new Date().toISOString(),
+  });
+  if (error) {
+    console.warn('[Focuzzz] activity_logs insert notice (run supabase/admin_activity_migration.sql if missing):', error.message);
+  }
+}
+
+/** Admin-Only Query: Fetches all registered users (`profiles` + total focus hours) and chronological `activity_logs` */
+export async function loadAdminMonitorData(): Promise<{
+  users: AdminUserSummary[];
+  logs: ActivityLogEntry[];
+  error: string | null;
+}> {
+  const sb = getSupabaseClient();
+  if (!sb) return { users: [], logs: [], error: 'Supabase not configured' };
+
+  try {
+    const [{ data: profData, error: profErr }, { data: logData, error: logErr }, { data: sessData }] =
+      await Promise.all([
+        sb.from('profiles').select('*').order('last_seen_at', { ascending: false }).limit(200),
+        sb.from('activity_logs').select('*').order('created_at', { ascending: false }).limit(60),
+        sb.from('study_sessions').select('user_id, duration_minutes, duration_seconds').limit(1000),
+      ]);
+
+    const minsByUser = new Map<string, number>();
+    for (const s of (sessData || []) as any[]) {
+      const uid = String(s.user_id || '');
+      const m = Math.max(1, Number(s.duration_minutes ?? Math.round((Number(s.duration_seconds) || 60) / 60)));
+      minsByUser.set(uid, (minsByUser.get(uid) || 0) + m);
+    }
+
+    const users: AdminUserSummary[] = ((profData || []) as any[]).map((p) => ({
+      id: String(p.id),
+      email: p.email || '',
+      displayName: p.display_name || p.full_name || p.username || p.email?.split('@')[0] || 'Student',
+      avatarUrl: p.avatar_url || p.avatar || null,
+      avatarIdx: typeof p.avatar_idx === 'number' ? p.avatar_idx : 0,
+      createdAt: p.created_at || undefined,
+      lastSeenAt: p.last_seen_at || p.updated_at || undefined,
+      totalFocusMinutes: minsByUser.get(String(p.id)) || 0,
+      isAdmin: Boolean(p.is_admin),
+    }));
+
+    const logs: ActivityLogEntry[] = ((logData || []) as any[]).map((r) => ({
+      id: String(r.id),
+      userId: String(r.user_id),
+      userName: r.user_name || r.user_email?.split('@')[0] || 'Student',
+      userEmail: r.user_email || undefined,
+      userAvatarUrl: r.user_avatar_url || null,
+      eventType: r.event_type as ActivityEventType,
+      roomId: r.room_id || null,
+      roomName: r.room_name || null,
+      coPresentUserIds: Array.isArray(r.co_present_user_ids) ? r.co_present_user_ids : [],
+      coPresentNames: Array.isArray(r.co_present_names) ? r.co_present_names : [],
+      durationMinutes: r.duration_minutes ?? null,
+      createdAt: r.created_at || new Date().toISOString(),
+    }));
+
+    const errMsg = profErr?.message || logErr?.message || null;
+    return { users, logs, error: errMsg };
+  } catch (err: any) {
+    return { users: [], logs: [], error: err?.message || 'Failed to load admin data' };
+  }
+}
+
+export function subscribeAdminActivityRealtime(onChange: () => void): () => void {
+  const sb = getSupabaseClient();
+  if (!sb) return () => {};
+  const ch = sb
+    .channel('focuzzz-admin-activity')
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'activity_logs' }, () => onChange())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => onChange())
+    .subscribe();
+  return () => {
+    sb.removeChannel(ch);
+  };
 }
 
 /** Compresses an uploaded image file to a crisp 320x320 JPEG blob + data URL fallback */

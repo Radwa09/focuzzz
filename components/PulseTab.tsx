@@ -5,6 +5,7 @@ import { TXT } from '@/data/i18n';
 import { AVATAR_PRESETS } from '@/data/rooms';
 import { ComputedFocusStats } from '@/lib/focuzzzBackend';
 import { LangKey, PrivacySettings } from '@/types/focuzzz';
+import { AdminMonitor } from './AdminMonitor';
 import { AvatarSVG, UserAvatar, WebCalloutCard } from './MascotAndAvatars';
 
 export function PulseTab({
@@ -14,6 +15,7 @@ export function PulseTab({
   doneTasksCount,
   totalTasksCount,
   isGuest,
+  isAdmin,
   userName,
   userEmail,
   photoUrl,
@@ -34,6 +36,7 @@ export function PulseTab({
   doneTasksCount: number;
   totalTasksCount: number;
   isGuest: boolean;
+  isAdmin: boolean;
   userName: string;
   userEmail?: string | null;
   photoUrl?: string | null;
@@ -378,6 +381,9 @@ export function PulseTab({
           ))}
         </div>
       </section>
+
+      {/* Private Admin Activity Monitor — STRICTLY visible ONLY to Admin account */}
+      {isAdmin && !isGuest && <AdminMonitor lang={lang} />}
 
       <WebCalloutCard text={L.webBannerText} btnLabel={L.webBannerBtn} onOpen={onOpenWebsite} />
     </div>
