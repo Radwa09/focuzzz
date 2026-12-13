@@ -782,10 +782,12 @@ export function FocuzzzApp() {
                   totalTasksCount={tasks.length}
                   isGuest={isGuest}
                   userName={userName}
+                  userEmail={supaUser?.email || null}
                   photoUrl={photoUrl}
                   avatarIdx={avatarIdx}
                   onUpdateAvatar={handleUpdateAvatar}
                   onUploadAvatarFile={handleUploadAvatarFile}
+                  onRequireAuthForPhoto={() => setAuthGateOpen(true)}
                   onTogglePrivacy={(k) => setPrivacy((p) => ({ ...p, [k]: !p[k] }))}
                   onOpenFriends={() => requireAuth('friends', () => setFriendsModalOpen(true))}
                   onOpenThemeSheet={() => setThemeSheetOpen(true)}

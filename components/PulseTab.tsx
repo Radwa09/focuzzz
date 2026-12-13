@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { TXT } from '@/data/i18n';
 import { AVATAR_PRESETS } from '@/data/rooms';
 import { ComputedFocusStats } from '@/lib/focuzzzBackend';
@@ -15,10 +15,12 @@ export function PulseTab({
   totalTasksCount,
   isGuest,
   userName,
+  userEmail,
   photoUrl,
   avatarIdx,
   onUpdateAvatar,
   onUploadAvatarFile,
+  onRequireAuthForPhoto,
   onTogglePrivacy,
   onOpenFriends,
   onOpenThemeSheet,
@@ -33,10 +35,12 @@ export function PulseTab({
   totalTasksCount: number;
   isGuest: boolean;
   userName: string;
+  userEmail?: string | null;
   photoUrl?: string | null;
   avatarIdx: number;
   onUpdateAvatar: (url: string | null, idx: number) => void;
   onUploadAvatarFile: (file: File) => Promise<void>;
+  onRequireAuthForPhoto: () => void;
   onTogglePrivacy: (k: keyof PrivacySettings) => void;
   onOpenFriends: () => void;
   onOpenThemeSheet: () => void;
@@ -48,8 +52,12 @@ export function PulseTab({
   const ar = lang === 'ar';
   const [urlInput, setUrlInput] = useState(photoUrl || '');
   const [uploading, setUploading] = useState(false);
+
+  useEffect(() => {
+    setUrlInput(photoUrl || '');
+  }, [photoUrl]);
+
   const max = Math.max(4, ...stats.weekHours);
-  const H = 96;
   const hrs = Math.floor(stats.todayMinutes / 60);
   const mins = stats.todayMinutes % 60;
   const todayLabel = ar ? `${hrs} س ${String(mins).padStart(2, '0')} د` : `${hrs}h ${String(mins).padStart(2, '0')}m`;
@@ -66,6 +74,11 @@ export function PulseTab({
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (isGuest) {
+      e.target.value = '';
+      onRequireAuthForPhoto();
+      return;
+    }
     setUploading(true);
     try {
       await onUploadAvatarFile(file);
@@ -85,10 +98,11 @@ export function PulseTab({
           <button
             type="button"
             onClick={onOpenFriends}
-            className="card-panel press h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer"
+            className="card-panel press h-7 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
             style={{ color: 'var(--a2)', borderColor: 'var(--a1)' }}
           >
-            + {L.addFriend}
+            <span>+ {L.addFriend}</span>
+            {isGuest && <span className="text-[9px] opacity-75">🔒</span>}
           </button>
           <button
             type="button"
@@ -103,65 +117,102 @@ export function PulseTab({
 
       <h1 className="font-ed text-[25px] font-semibold leading-tight mt-3 mb-0">{L.pulseTitle}</h1>
 
+      {/* Crisp Geometric Tabular Numeric Stats Cards */}
       <div className="grid grid-cols-2 gap-2.5 mt-4">
-        <div className="card-panel col-span-2 p-4 rounded-2xl flex items-baseline justify-between">
+        <div className="card-panel col-span-2 p-4 rounded-2xl flex items-baseline justify-between gap-2">
           <div>
             <div className="font-mono-ed text-[10.5px] uppercase" style={{ color: 'var(--muted)' }}>
               {L.today}
             </div>
-            <div dir="ltr" className="font-ed text-[34px] leading-none mt-1 text-start">
+            <div
+              dir="ltr"
+              className="font-sans tabular-nums font-bold tracking-tight text-[32px] leading-none mt-1.5 text-start"
+            >
               {todayLabel}
             </div>
           </div>
           <div className="text-end">
-            <div className="font-mono-ed text-xs font-semibold" style={{ color: 'var(--a2)' }}>
+            <div className="font-sans tabular-nums text-xs font-bold" style={{ color: 'var(--a2)' }}>
               {stats.goalPercent}% {L.ofGoal}
             </div>
-            <div className="text-[11px] mt-1" style={{ color: 'var(--muted)' }}>
+            <div className="font-sans tabular-nums text-[11px] mt-1" style={{ color: 'var(--muted)' }}>
               {stats.totalSessions} {ar ? 'جلسة مسجلة' : 'sessions logged'}
             </div>
           </div>
         </div>
+
         <div className="card-panel p-3.5 rounded-2xl">
           <div className="text-[11px]" style={{ color: 'var(--muted)' }}>
             {L.tasksDone}
           </div>
-          <div dir="ltr" className="font-ed text-[28px] leading-none mt-1 text-start">
-            {doneTasksCount} <span className="text-sm font-sans" style={{ color: 'var(--muted)' }}>/ {totalTasksCount}</span>
+          <div
+            dir="ltr"
+            className="font-sans tabular-nums font-bold tracking-tight text-[26px] leading-none mt-1.5 text-start"
+          >
+            {doneTasksCount}{' '}
+            <span className="text-sm font-medium" style={{ color: 'var(--muted)' }}>
+              / {totalTasksCount}
+            </span>
           </div>
         </div>
+
         <div className="card-panel p-3.5 rounded-2xl">
           <div className="text-[11px]" style={{ color: 'var(--muted)' }}>
             {L.streak}
           </div>
-          <div className="font-ed text-[28px] leading-none mt-1">
-            🔥 {stats.streakDays} <span className="text-xs font-sans" style={{ color: 'var(--muted)' }}>{L.nights}</span>
+          <div className="font-sans tabular-nums font-bold tracking-tight text-[26px] leading-none mt-1.5">
+            🔥 {stats.streakDays}{' '}
+            <span className="text-xs font-medium" style={{ color: 'var(--muted)' }}>
+              {L.nights}
+            </span>
           </div>
         </div>
+
+        {/* This Week Bar Chart with Visible Vertical Pill Tracks (Sat - Fri) */}
         <div className="card-panel col-span-2 p-4 rounded-2xl">
-          <div className="flex justify-between items-baseline">
+          <div className="flex justify-between items-baseline gap-2">
             <span className="font-ed text-lg font-semibold">{L.week}</span>
-            <span className="font-mono-ed text-[11px]" style={{ color: 'var(--muted)' }}>
+            <span dir="ltr" className="font-sans tabular-nums text-[11px] font-medium" style={{ color: 'var(--muted)' }}>
               {weekSum.toFixed(1)}h · {weekAvg.toFixed(1)}h avg
             </span>
           </div>
-          <div className="flex items-end gap-2 h-[122px] mt-3.5">
+          <div className="grid grid-cols-7 gap-2 mt-4">
             {stats.weekHours.map((v, i) => {
               const today = i === 6;
+              const fillPct = v > 0 ? Math.max(10, Math.min(100, Math.round((v / max) * 100))) : 0;
               return (
-                <div key={i} className="flex-1 flex flex-col items-center justify-end gap-1.5 h-full">
-                  <span dir="ltr" className="font-mono-ed text-[10px]" style={{ color: today ? 'var(--a2)' : 'var(--muted)' }}>
+                <div key={i} className="flex flex-col items-center gap-1.5">
+                  <span
+                    dir="ltr"
+                    className="font-sans tabular-nums text-[10px] font-medium"
+                    style={{ color: today ? 'var(--a2)' : 'var(--muted)' }}
+                  >
                     {v.toFixed(1)}
                   </span>
                   <div
-                    className="bar-grow w-full max-w-[22px] rounded-t-md"
+                    className="w-full max-w-[24px] h-24 rounded-full overflow-hidden flex items-end p-[2px]"
                     style={{
-                      height: `${Math.max(4, Math.round((v / max) * H))}px`,
-                      background: today ? 'var(--a1)' : 'var(--surface-2)',
-                      border: `1px solid ${today ? 'var(--a1)' : 'var(--line)'}`,
+                      background: 'rgba(255, 255, 255, 0.06)',
+                      border: `1px solid ${today ? 'var(--line-strong)' : 'var(--line)'}`,
                     }}
-                  />
-                  <span className="text-[10px]" style={{ color: today ? 'var(--ink)' : 'var(--muted)' }}>
+                  >
+                    {fillPct > 0 && (
+                      <div
+                        className="bar-grow w-full rounded-full"
+                        style={{
+                          height: `${fillPct}%`,
+                          background: today
+                            ? 'linear-gradient(180deg, var(--a2), var(--a1))'
+                            : 'var(--a1)',
+                          boxShadow: today ? '0 0 12px var(--halo)' : 'none',
+                        }}
+                      />
+                    )}
+                  </div>
+                  <span
+                    className="text-[10.5px] font-semibold"
+                    style={{ color: today ? 'var(--ink)' : 'var(--muted)' }}
+                  >
                     {L.days[i]}
                   </span>
                 </div>
@@ -178,15 +229,34 @@ export function PulseTab({
             <UserAvatar photoUrl={photoUrl} name={userName} avatarIdx={avatarIdx} size={48} mood="focus" />
           </div>
           <div className="min-w-0 flex-1">
-            <h2 className="font-ed text-base font-bold m-0 truncate">{L.profilePhotoTitle}</h2>
-            <div className="text-[11px] truncate" style={{ color: 'var(--muted)' }}>
-              {userName || (isGuest ? L.guestBadge : L.you)}
+            <div className="flex items-center gap-1.5">
+              <h2 className="font-ed text-base font-bold m-0 truncate">{L.profilePhotoTitle}</h2>
+            </div>
+            <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--muted)' }}>
+              {isGuest
+                ? `${L.guestBadge} · ${L.signInRequiredBadge}`
+                : userEmail
+                ? `${userName} (${userEmail})`
+                : userName || L.signedInBadge}
             </div>
           </div>
-          <label className="primary-btn h-8 px-3 rounded-xl text-[11px] font-bold inline-flex items-center cursor-pointer shrink-0">
-            <span>{uploading ? L.authLoading : L.uploadPhotoBtn}</span>
-            <input type="file" accept="image/*" disabled={uploading} onChange={handleFileUpload} className="hidden" />
-          </label>
+          {isGuest ? (
+            <button
+              type="button"
+              id="guest-upload-photo-btn"
+              onClick={onRequireAuthForPhoto}
+              className="card-panel press h-8 px-2.5 rounded-xl text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+              style={{ color: 'var(--a2)', borderColor: 'var(--a1)' }}
+            >
+              <span>🔒</span>
+              <span>{L.uploadPhotoBtn}</span>
+            </button>
+          ) : (
+            <label className="primary-btn h-8 px-3 rounded-xl text-[11px] font-bold inline-flex items-center cursor-pointer shrink-0">
+              <span>{uploading ? L.authLoading : L.uploadPhotoBtn}</span>
+              <input type="file" accept="image/*" disabled={uploading} onChange={handleFileUpload} className="hidden" />
+            </label>
+          )}
         </div>
 
         <div className="flex gap-2 mt-3">
@@ -200,7 +270,13 @@ export function PulseTab({
           />
           <button
             type="button"
-            onClick={() => onUpdateAvatar(urlInput.trim() || null, avatarIdx)}
+            onClick={() => {
+              if (isGuest) {
+                onRequireAuthForPhoto();
+                return;
+              }
+              onUpdateAvatar(urlInput.trim() || null, avatarIdx);
+            }}
             className="card-panel press h-9 px-3 rounded-xl text-[11px] font-bold cursor-pointer"
             style={{ color: 'var(--a2)', borderColor: 'var(--a1)' }}
           >

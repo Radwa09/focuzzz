@@ -22,7 +22,7 @@
   --lamp-rgb: 245, 230, 200;
   --outer: #040406;
   --btn-shadow: none;
-  --clock-font: 'Cormorant Garamond', 'Reem Kufi', Georgia, serif;
+  --clock-font: 'Inter', 'Cairo', 'IBM Plex Sans Arabic', sans-serif;
 }
 
 [data-theme='cosmic'] {
