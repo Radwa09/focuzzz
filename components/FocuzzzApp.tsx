@@ -21,6 +21,7 @@ import {
   loadTasks,
   loadUserProfile,
   loadUserStudyRooms,
+  migrateGuestTasksToUser,
   persistRoomMessage,
   presenceToRoomMembers,
   recordStudySession,
@@ -30,6 +31,7 @@ import {
   signOutUser,
   subscribeToStudyRoom,
   updateUserAvatar,
+  uploadAndSaveAvatarFile,
 } from '@/lib/focuzzzBackend';
 import { loadStore, saveStore } from '@/lib/storage';
 import { PATHLY_APP_ORIGIN, getSupabaseClient } from '@/lib/supabase';
@@ -177,12 +179,15 @@ export function FocuzzzApp() {
       loadPathlyTrackAndSkills(u),
     ]);
 
+    // Migrate any tasks created in Guest mode right before signing in (once, deduplicated)
+    const syncedTasks = await migrateGuestTasksToUser(u, userTasks);
+
     setUserName(profile.displayName);
     setPhotoUrl(profile.avatarUrl || null);
     setAvatarIdx(profile.avatarIdx);
     setDailyGoalMin(profile.dailyGoalMinutes);
     setSessions(sess);
-    setTasks(userTasks);
+    setTasks(syncedTasks);
     setCourses(loadCommunityCourses(u));
     setRooms(userRooms);
     if (userRooms.length > 0 && !activeRoom) setActiveRoom(userRooms[0]);
@@ -312,18 +317,35 @@ export function FocuzzzApp() {
     });
   }, [run, privacy.broadcastLive, privacy.hideRank, activeTaskId, photoUrl, avatarIdx]);
 
-  // 5. Live 1-second timer tick
+  // 5. Live 1-second timer tick (with automatic Pomodoro completion)
   useEffect(() => {
     if (auth !== 'app') return;
     const id = setInterval(() => {
       if (run) {
-        if (mode === 'up') setElapsed((e) => e + 1);
-        else setRem((r) => (r > 0 ? r - 1 : 0));
+        if (mode === 'up') {
+          setElapsed((e) => e + 1);
+        } else {
+          setRem((r) => {
+            if (r <= 1) {
+              setRun(false);
+              setStopped(true);
+              return 0;
+            }
+            return r - 1;
+          });
+        }
       }
       setLivePeers((prev) => prev.map((p) => (p.status === 'studying' ? { ...p, elapsedSec: p.elapsedSec + 1 } : p)));
     }, 1000);
     return () => clearInterval(id);
   }, [auth, run, mode]);
+
+  // Auto-record Pomodoro session when countdown finishes at 00:00
+  useEffect(() => {
+    if (mode !== 'up' && rem === 0 && stopped && !receipt) {
+      handleFinishTask();
+    }
+  }, [mode, rem, stopped]);
 
   const roomMembers: RoomMember[] = useMemo(
     () => presenceToRoomMembers(livePeers, supaUser?.id || null),
@@ -380,23 +402,28 @@ export function FocuzzzApp() {
   };
 
   const handleFinishTask = async () => {
-    const loggedMin = Math.max(1, Math.round(elapsed / 60));
-    const title = activeTask ? activeTask.title : activeSkill || L.countUp;
+    const durationSeconds = mode === 'up' ? Math.max(60, elapsed) : Math.max(60, (mode as number) * 60 - rem);
+    const loggedMin = Math.max(1, Math.round(durationSeconds / 60));
+    const title = activeTask ? activeTask.title : activeSkill || (mode === 'up' ? L.countUp : `${mode}m Pomodoro`);
     if (activeTask) {
       const updatedTask = { ...activeTask, done: true };
       const nextTasks = tasks.map((t) => (t.id === activeTask.id ? updatedTask : t));
       setTasks(nextTasks);
-      saveTaskItem(supaUser, updatedTask, nextTasks);
+      const { error: tErr } = await saveTaskItem(supaUser, updatedTask, nextTasks);
+      if (tErr) console.warn('[Focuzzz] Task completion sync warning:', tErr);
     }
 
-    const updatedSessions = await recordStudySession(supaUser, {
+    const { sessions: updatedSessions, dbError } = await recordStudySession(supaUser, {
       id: 'sess-' + Date.now(),
       title,
+      durationSeconds,
       durationMin: loggedMin,
+      taskId: activeTask?.id,
       skill: activeTask?.skill || activeSkill || undefined,
       completedAt: new Date().toISOString(),
     });
     setSessions(updatedSessions);
+    if (dbError) console.warn('[Focuzzz] Session cloud sync notice:', dbError);
     const nextStats = computeFocusStats(updatedSessions, dailyGoalMin);
 
     const now = new Date();
@@ -404,6 +431,7 @@ export function FocuzzzApp() {
     setRun(false);
     setStopped(false);
     setElapsed(0);
+    if (mode !== 'up') setRem((mode as number) * 60);
     setActiveTaskId(null);
     setActiveSkill(null);
     setReceipt({ title, min: loggedMin, streak: nextStats.streakDays, time, shared: false });
@@ -454,12 +482,31 @@ export function FocuzzzApp() {
     setPhotoUrl(url);
     setAvatarIdx(idx);
     if (supaUser) {
-      await updateUserAvatar(supaUser, url, idx);
+      const { error } = await updateUserAvatar(supaUser, url, idx);
+      showToast(error ? `${L.photoSavedToast} (${error})` : L.photoSavedToast);
     } else {
       saveStore('guest_photo', url);
       saveStore('guest_av', idx);
+      showToast(L.photoSavedToast);
     }
-    showToast(L.photoSavedToast);
+  };
+
+  const handleUploadAvatarFile = async (file: File) => {
+    if (supaUser) {
+      const { avatarUrl, error } = await uploadAndSaveAvatarFile(supaUser, file, avatarIdx);
+      if (avatarUrl) setPhotoUrl(avatarUrl);
+      showToast(error ? `${L.photoSavedToast} (${error})` : L.photoSavedToast);
+    } else {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setPhotoUrl(reader.result);
+          saveStore('guest_photo', reader.result);
+          showToast(L.photoSavedToast);
+        }
+      };
+      reader.readAsDataURL(file);
+    }
   };
 
   const navItems: Array<{ k: TabKey; label: string; d: string }> = [
@@ -738,6 +785,7 @@ export function FocuzzzApp() {
                   photoUrl={photoUrl}
                   avatarIdx={avatarIdx}
                   onUpdateAvatar={handleUpdateAvatar}
+                  onUploadAvatarFile={handleUploadAvatarFile}
                   onTogglePrivacy={(k) => setPrivacy((p) => ({ ...p, [k]: !p[k] }))}
                   onOpenFriends={() => requireAuth('friends', () => setFriendsModalOpen(true))}
                   onOpenThemeSheet={() => setThemeSheetOpen(true)}
@@ -831,6 +879,8 @@ export function FocuzzzApp() {
           friends={friends}
           rooms={rooms}
           userName={userName}
+          userPhotoUrl={photoUrl}
+          userAvatarIdx={avatarIdx}
           myFriendCode={myFriendCode}
           onCloseAll={() => {
             setReceipt(null);

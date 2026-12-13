@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { AVATAR_PRESETS } from '@/data/rooms';
 import { AvatarLook, MoodKey } from '@/types/focuzzz';
 
@@ -385,6 +385,10 @@ export function UserAvatar({
   const [imgFailed, setImgFailed] = useState(false);
   const look = AVATAR_PRESETS[avatarIdx] || AVATAR_PRESETS[0];
 
+  useEffect(() => {
+    setImgFailed(false);
+  }, [photoUrl]);
+
   if (photoUrl && !imgFailed) {
     return (
       <img
@@ -392,6 +396,7 @@ export function UserAvatar({
         alt={name || 'User avatar'}
         width={size}
         height={size}
+        referrerPolicy="no-referrer"
         onError={() => setImgFailed(true)}
         className="w-full h-full object-cover block rounded-full"
       />

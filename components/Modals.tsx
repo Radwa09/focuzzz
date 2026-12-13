@@ -26,6 +26,8 @@ export function Modals({
   friends,
   rooms,
   userName,
+  userPhotoUrl,
+  userAvatarIdx,
   myFriendCode,
   onCloseAll,
   onShareReceipt,
@@ -50,6 +52,8 @@ export function Modals({
   friends: FriendItem[];
   rooms: StudyRoom[];
   userName: string;
+  userPhotoUrl?: string | null;
+  userAvatarIdx: number;
   myFriendCode: string;
   onCloseAll: () => void;
   onShareReceipt: () => void;
@@ -122,6 +126,9 @@ export function Modals({
           className="ticket-receipt anim-up relative z-10 w-[calc(100%-32px)] max-w-[350px] rounded-3xl p-5 m-auto"
         >
           <div className="text-center">
+            <div className="w-12 h-12 rounded-full mx-auto mb-2 overflow-hidden" style={{ border: '2px solid var(--a1)', boxShadow: '0 0 18px var(--halo)' }}>
+              <UserAvatar photoUrl={userPhotoUrl} name={userName || L.you} avatarIdx={userAvatarIdx} size={48} mood="focus" />
+            </div>
             <div className="font-mono-ed text-[10px] font-bold" style={{ color: 'var(--a2)' }}>
               🎟️ {L.ticketStamp}
             </div>

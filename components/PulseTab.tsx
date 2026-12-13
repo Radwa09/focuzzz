@@ -18,6 +18,7 @@ export function PulseTab({
   photoUrl,
   avatarIdx,
   onUpdateAvatar,
+  onUploadAvatarFile,
   onTogglePrivacy,
   onOpenFriends,
   onOpenThemeSheet,
@@ -35,6 +36,7 @@ export function PulseTab({
   photoUrl?: string | null;
   avatarIdx: number;
   onUpdateAvatar: (url: string | null, idx: number) => void;
+  onUploadAvatarFile: (file: File) => Promise<void>;
   onTogglePrivacy: (k: keyof PrivacySettings) => void;
   onOpenFriends: () => void;
   onOpenThemeSheet: () => void;
@@ -45,6 +47,7 @@ export function PulseTab({
   const L = TXT[lang];
   const ar = lang === 'ar';
   const [urlInput, setUrlInput] = useState(photoUrl || '');
+  const [uploading, setUploading] = useState(false);
   const max = Math.max(4, ...stats.weekHours);
   const H = 96;
   const hrs = Math.floor(stats.todayMinutes / 60);
@@ -60,17 +63,16 @@ export function PulseTab({
     ['autoMuteChat', L.t4, L.d4],
   ];
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setUrlInput(reader.result);
-        onUpdateAvatar(reader.result, avatarIdx);
-      }
-    };
-    reader.readAsDataURL(file);
+    setUploading(true);
+    try {
+      await onUploadAvatarFile(file);
+    } finally {
+      setUploading(false);
+      e.target.value = '';
+    }
   };
 
   return (
@@ -182,8 +184,8 @@ export function PulseTab({
             </div>
           </div>
           <label className="primary-btn h-8 px-3 rounded-xl text-[11px] font-bold inline-flex items-center cursor-pointer shrink-0">
-            <span>{L.uploadPhotoBtn}</span>
-            <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
+            <span>{uploading ? L.authLoading : L.uploadPhotoBtn}</span>
+            <input type="file" accept="image/*" disabled={uploading} onChange={handleFileUpload} className="hidden" />
           </label>
         </div>
 
