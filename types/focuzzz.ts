@@ -1,7 +1,7 @@
 export type ThemeKey = 'obsidian' | 'cosmic' | 'cafe' | 'abyss';
 export type LangKey = 'ar' | 'en';
 export type TabKey = 'focus' | 'tasks' | 'lounge' | 'path' | 'pulse';
-export type TimerMode = 'up' | 25 | 50 | 60 | 90;
+export type TimerMode = 'up' | number;
 export type MoodKey = 'rain' | 'orbit' | 'library' | 'cafe';
 export type TaskTagKey = 'study' | 'build' | 'review';
 export type AuthMode = 'login' | 'signup' | 'app';

@@ -1,0 +1,297 @@
+'use client';
+
+import { TimerMode } from '@/types/focuzzz';
+
+const TIMER_STORAGE_KEY = 'focuzzz_active_timer_v2';
+
+export interface PersistedTimerState {
+  mode: TimerMode;
+  run: boolean;
+  stopped: boolean;
+  startTime: number | null; // Absolute timestamp (Date.now()) when current running segment started
+  pausedElapsedMs: number; // Accumulated elapsed milliseconds before current running segment
+  targetDurationMs: number | null; // Target ms for countdown modes (null for count-up)
+  activeTaskId: string | null;
+  activeSkill: string | null;
+  interruptions: number;
+  wasInterrupted: boolean;
+}
+
+export interface TimerSnapshot {
+  elapsedSec: number;
+  remSec: number;
+  totalElapsedMs: number;
+  finished: boolean;
+}
+
+export interface SmartDurationResult {
+  minutes: number | null;
+  previewEn: string;
+  previewAr: string;
+}
+
+/**
+ * Parse flexible human-readable duration strings like:
+ * "2h", "1h 30m", "1h30m", "1.5h", "45m", "120m", "90", "2س", "1س 30د", "45د"
+ */
+export function parseSmartDuration(raw: string): SmartDurationResult {
+  const cleaned = raw.trim().toLowerCase().replace(/،/g, ' ').replace(/\s+/g, ' ');
+  if (!cleaned) {
+    return { minutes: null, previewEn: '', previewAr: '' };
+  }
+
+  let totalMinutes: number | null = null;
+
+  // Pattern 1: hours + optional minutes (e.g. "1h 30m", "1h30m", "1h 30", "2h", "1.5h", "2س", "1س 30د")
+  const hmMatch = cleaned.match(
+    /^(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours|س|ساعة|ساعات)(?:\s*(\d+)\s*(?:m|min|mins|minute|minutes|د|دقيقة|دقائق)?)?$/
+  );
+  if (hmMatch) {
+    const hrs = parseFloat(hmMatch[1]);
+    const mins = hmMatch[2] ? parseInt(hmMatch[2], 10) : 0;
+    if (!Number.isNaN(hrs)) {
+      totalMinutes = Math.round(hrs * 60 + mins);
+    }
+  } else {
+    // Pattern 2: minutes with optional unit (e.g. "45m", "120m", "90", "45د")
+    const mMatch = cleaned.match(/^(\d+)\s*(?:m|min|mins|minute|minutes|د|دقيقة|دقائق)?$/);
+    if (mMatch) {
+      totalMinutes = parseInt(mMatch[1], 10);
+    }
+  }
+
+  if (totalMinutes === null || Number.isNaN(totalMinutes) || totalMinutes < 1) {
+    return { minutes: null, previewEn: '', previewAr: '' };
+  }
+
+  // Clamp to max 12 hours (720 mins)
+  const clamped = Math.min(720, Math.max(1, totalMinutes));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+
+  let previewEn = '';
+  let previewAr = '';
+
+  if (h > 0 && m > 0) {
+    previewEn = `Set for ${h} ${h === 1 ? 'hour' : 'hours'} ${m} ${m === 1 ? 'min' : 'mins'} (${clamped} mins)`;
+    const hAr = h === 1 ? 'ساعة' : h === 2 ? 'ساعتين' : `${h} ساعات`;
+    previewAr = `مضبوط على ${hAr} و${m} دقيقة (${clamped} دقيقة)`;
+  } else if (h > 0) {
+    previewEn = `Set for ${h} ${h === 1 ? 'hour' : 'hours'} (${clamped} mins)`;
+    const hAr = h === 1 ? 'ساعة واحدة' : h === 2 ? 'ساعتين' : `${h} ساعات`;
+    previewAr = `مضبوط على ${hAr} (${clamped} دقيقة)`;
+  } else {
+    previewEn = `Set for ${clamped} ${clamped === 1 ? 'min' : 'mins'}`;
+    previewAr = `مضبوط على ${clamped} دقيقة`;
+  }
+
+  return { minutes: clamped, previewEn, previewAr };
+}
+
+export function formatTimerClock(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  if (h > 0) {
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+  }
+  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+}
+
+export function computeTimerSnapshot(state: PersistedTimerState, now: number = Date.now()): TimerSnapshot {
+  const runningDelta = state.run && state.startTime !== null ? Math.max(0, now - state.startTime) : 0;
+  const totalElapsedMs = Math.max(0, state.pausedElapsedMs + runningDelta);
+
+  if (state.mode === 'up') {
+    return {
+      elapsedSec: Math.floor(totalElapsedMs / 1000),
+      remSec: 0,
+      totalElapsedMs,
+      finished: false,
+    };
+  }
+
+  const targetMs = state.targetDurationMs ?? state.mode * 60_000;
+  const remMs = Math.max(0, targetMs - totalElapsedMs);
+  const finished = state.run && remMs <= 0;
+
+  return {
+    elapsedSec: Math.min(Math.floor(targetMs / 1000), Math.floor(totalElapsedMs / 1000)),
+    remSec: Math.ceil(remMs / 1000),
+    totalElapsedMs: Math.min(targetMs, totalElapsedMs),
+    finished,
+  };
+}
+
+export function loadPersistedTimer(): PersistedTimerState | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(TIMER_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedTimerState>;
+    if (parsed.mode !== 'up' && typeof parsed.mode !== 'number') return null;
+    return {
+      mode: parsed.mode,
+      run: Boolean(parsed.run),
+      stopped: Boolean(parsed.stopped),
+      startTime: typeof parsed.startTime === 'number' ? parsed.startTime : null,
+      pausedElapsedMs: typeof parsed.pausedElapsedMs === 'number' ? parsed.pausedElapsedMs : 0,
+      targetDurationMs: typeof parsed.targetDurationMs === 'number' ? parsed.targetDurationMs : null,
+      activeTaskId: parsed.activeTaskId ?? null,
+      activeSkill: parsed.activeSkill ?? null,
+      interruptions: typeof parsed.interruptions === 'number' ? parsed.interruptions : 0,
+      wasInterrupted: Boolean(parsed.wasInterrupted),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function savePersistedTimer(state: PersistedTimerState): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(TIMER_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export function clearPersistedTimer(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(TIMER_STORAGE_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
+/**
+ * Synthesize a gentle, cozy 3-note nocturnal bell chime via Web Audio API.
+ */
+export function playCozyChime(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = [523.25, 659.25, 783.99]; // C5, E5, G5 warm triad
+    const now = ctx.currentTime;
+
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.18);
+
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.18);
+      gain.gain.exponentialRampToValueAtTime(0.16, now + idx * 0.18 + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.18 + 1.35);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.18);
+      osc.stop(now + idx * 0.18 + 1.4);
+    });
+
+    setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 2200);
+  } catch {
+    // Audio playback blocked or unavailable
+  }
+}
+
+export async function requestNotificationPermission(): Promise<boolean> {
+  if (typeof window === 'undefined' || !('Notification' in window)) return false;
+  if (Notification.permission === 'granted') return true;
+  if (Notification.permission === 'denied') return false;
+  try {
+    const res = await Notification.requestPermission();
+    return res === 'granted';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Dispatch a local notification via the active Service Worker (works in background/Android PWA)
+ * with graceful fallback to standard Notification API.
+ */
+export async function dispatchFocusNotification(
+  title: string,
+  body: string,
+  options?: { tag?: string; urgent?: boolean }
+): Promise<void> {
+  if (typeof window === 'undefined' || !('Notification' in window)) return;
+  if (Notification.permission !== 'granted') return;
+
+  const tag = options?.tag || 'focuzzz-focus';
+  const urgent = Boolean(options?.urgent);
+
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.ready;
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(title, {
+          body,
+          icon: '/icon-192.png',
+          badge: '/icon-192.png',
+          tag,
+          requireInteraction: urgent,
+        });
+        return;
+      }
+      if (navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage({
+          type: 'SHOW_FOCUS_NOTIFICATION',
+          title,
+          body,
+          tag,
+          urgent,
+        });
+        return;
+      }
+    }
+  } catch {
+    // Fall back to window Notification
+  }
+
+  try {
+    new Notification(title, {
+      body,
+      icon: '/icon-192.png',
+      tag,
+    });
+  } catch {
+    // Ignore if browser restricts direct Notification constructor
+  }
+}
+
+export interface WakeLockController {
+  release: () => Promise<void>;
+}
+
+export async function acquireScreenWakeLock(): Promise<WakeLockController | null> {
+  if (typeof navigator === 'undefined') return null;
+  const nav = navigator as Navigator & {
+    wakeLock?: {
+      request: (type: 'screen') => Promise<{ release: () => Promise<void> }>;
+    };
+  };
+  if (!nav.wakeLock) return null;
+  try {
+    const sentinel = await nav.wakeLock.request('screen');
+    return {
+      release: async () => {
+        try {
+          await sentinel.release();
+        } catch {
+          // Already released
+        }
+      },
+    };
+  } catch {
+    return null;
+  }
+}

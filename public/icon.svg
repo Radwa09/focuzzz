@@ -1,26 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="118" fill="#09090B"/>
+  <rect width="512" height="512" rx="118" fill="#111113"/>
   <radialGradient id="g" cx="50%" cy="50%" r="48%">
-    <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.32"/>
-    <stop offset="100%" stop-color="#09090B" stop-opacity="0"/>
+    <stop offset="0%" stop-color="#E06D53" stop-opacity="0.34"/>
+    <stop offset="65%" stop-color="#F4A261" stop-opacity="0.12"/>
+    <stop offset="100%" stop-color="#111113" stop-opacity="0"/>
   </radialGradient>
-  <circle cx="256" cy="264" r="210" fill="url(#g)"/>
+  <circle cx="256" cy="264" r="215" fill="url(#g)"/>
   <g transform="translate(366, 114)">
-    <circle cx="0" cy="0" r="28" fill="#F5E6C8"/>
-    <circle cx="13" cy="-7" r="25" fill="#09090B"/>
+    <circle cx="0" cy="0" r="28" fill="#F4A261"/>
+    <circle cx="13" cy="-7" r="25" fill="#111113"/>
   </g>
-  <text x="308" y="168" font-family="sans-serif" font-weight="800" font-size="38" fill="#C084FC">z</text>
-  <text x="336" y="132" font-family="sans-serif" font-weight="800" font-size="48" fill="#C084FC">Z</text>
+  <text x="308" y="168" font-family="sans-serif" font-weight="800" font-size="38" fill="#E06D53">z</text>
+  <text x="336" y="132" font-family="sans-serif" font-weight="800" font-size="48" fill="#F4A261">Z</text>
   <g transform="translate(110, 130) scale(2.65)">
-    <path d="M84 90 Q108 86 105 63 Q104 56 98 58" fill="none" stroke="#FAF7F2" stroke-width="8.5" stroke-linecap="round"/>
-    <ellipse cx="54" cy="76" rx="34" ry="26" fill="#FAF7F2"/>
-    <path d="M29 44 L33 17 L50 35 Z M79 44 L75 17 L58 35 Z" fill="#FAF7F2"/>
-    <path d="M33.5 39 L36 24 L46.5 35.5 Z M74.5 39 L72 24 L61.5 35.5 Z" fill="#C084FC" opacity="0.6"/>
-    <circle cx="54" cy="49" r="25" fill="#FAF7F2"/>
-    <path d="M40.5 49 Q45 53.5 49.5 49" fill="none" stroke="#231D29" stroke-width="2.4" stroke-linecap="round"/>
-    <path d="M58.5 49 Q63 53.5 67.5 49" fill="none" stroke="#231D29" stroke-width="2.4" stroke-linecap="round"/>
-    <path d="M51 54.5 Q54 56.5 57 54.5" fill="none" stroke="#231D29" stroke-width="1.8" stroke-linecap="round"/>
-    <rect x="33" y="66.5" width="42" height="7.5" rx="3.75" fill="#8B5CF6"/>
-    <circle cx="54" cy="74.5" r="3.6" fill="#F5E6C8"/>
+    <path d="M84 90 Q108 86 105 63 Q104 56 98 58" fill="none" stroke="#F5F0E6" stroke-width="8.5" stroke-linecap="round"/>
+    <ellipse cx="54" cy="76" rx="34" ry="26" fill="#F5F0E6"/>
+    <path d="M29 44 L33 17 L50 35 Z M79 44 L75 17 L58 35 Z" fill="#F5F0E6"/>
+    <path d="M33.5 39 L36 24 L46.5 35.5 Z M74.5 39 L72 24 L61.5 35.5 Z" fill="#E06D53" opacity="0.65"/>
+    <circle cx="54" cy="49" r="25" fill="#F5F0E6"/>
+    <path d="M40.5 49 Q45 53.5 49.5 49" fill="none" stroke="#1C1917" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M58.5 49 Q63 53.5 67.5 49" fill="none" stroke="#1C1917" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M51 54.5 Q54 56.5 57 54.5" fill="none" stroke="#1C1917" stroke-width="1.8" stroke-linecap="round"/>
+    <rect x="33" y="66.5" width="42" height="7.5" rx="3.75" fill="#E06D53"/>
+    <circle cx="54" cy="74.5" r="3.6" fill="#F4A261"/>
   </g>
 </svg>

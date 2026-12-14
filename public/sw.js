@@ -1,4 +1,4 @@
-const CACHE_NAME = 'focuzzz-pwa-v1';
+const CACHE_NAME = 'focuzzz-pwa-v2';
 const PRECACHE_URLS = ['/', '/manifest.json', '/icon.svg', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -42,5 +42,35 @@ self.addEventListener('fetch', (event) => {
           return res;
         })
     )
+  );
+});
+
+// Handle local notification display requests posted from the client
+self.addEventListener('message', (event) => {
+  const data = event.data;
+  if (!data || data.type !== 'SHOW_FOCUS_NOTIFICATION') return;
+  const title = data.title || 'Focuzzz';
+  const options = {
+    body: data.body || '',
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    tag: data.tag || 'focuzzz-focus',
+    renotify: true,
+    requireInteraction: Boolean(data.urgent),
+    vibrate: data.urgent ? [180, 90, 180] : [120, 60, 120],
+  };
+  event.waitUntil(self.registration.showNotification(title, options).catch(() => {}));
+});
+
+// Focus or open Focuzzz when user taps a focus or interruption notification
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) return client.focus();
+      }
+      if (self.clients.openWindow) return self.clients.openWindow('/');
+    })
   );
 });

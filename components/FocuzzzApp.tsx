@@ -36,6 +36,18 @@ import {
   updateUserAvatar,
   uploadAndSaveAvatarFile,
 } from '@/lib/focuzzzBackend';
+import {
+  PersistedTimerState,
+  WakeLockController,
+  acquireScreenWakeLock,
+  clearPersistedTimer,
+  computeTimerSnapshot,
+  dispatchFocusNotification,
+  loadPersistedTimer,
+  playCozyChime,
+  requestNotificationPermission,
+  savePersistedTimer,
+} from '@/lib/focusEngine';
 import { loadStore, saveStore } from '@/lib/storage';
 import { PATHLY_APP_ORIGIN, getSupabaseClient } from '@/lib/supabase';
 import {
@@ -61,6 +73,7 @@ import {
 import { AuthGateModal, AuthScreen } from './AuthScreen';
 import { CoursesTab } from './CoursesTab';
 import { FocusTab } from './FocusTab';
+import { ImmersiveFocusOverlay } from './ImmersiveFocusOverlay';
 import { LoungeTab } from './LoungeTab';
 import { Modals } from './Modals';
 import { PulseTab } from './PulseTab';
@@ -85,14 +98,32 @@ export function FocuzzzApp() {
   const [lang, setLang] = useState<LangKey>('ar');
   const [tab, setTab] = useState<TabKey>('focus');
 
-  // Timer state
+  // Timer state (timestamp-backed for sleep/background accuracy)
   const [mode, setMode] = useState<TimerMode>('up');
   const [elapsed, setElapsed] = useState(0);
   const [rem, setRem] = useState(25 * 60);
   const [run, setRun] = useState(false);
   const [stopped, setStopped] = useState(false);
+  const [interruptions, setInterruptions] = useState(0);
+  const [keepAwake, setKeepAwake] = useState(true);
+  const [wakeLockActive, setWakeLockActive] = useState(false);
   const [mood, setMood] = useState<MoodKey>('cafe');
   const [lofi, setLofi] = useState(true);
+
+  const timerStateRef = useRef<PersistedTimerState>({
+    mode: 'up',
+    run: false,
+    stopped: false,
+    startTime: null,
+    pausedElapsedMs: 0,
+    targetDurationMs: null,
+    activeTaskId: null,
+    activeSkill: null,
+    interruptions: 0,
+    wasInterrupted: false,
+  });
+  const wakeLockRef = useRef<WakeLockController | null>(null);
+  const finishingRef = useRef(false);
 
   // 100% Real Data State (Zero Hardcoded Dummy Arrays)
   const [sessions, setSessions] = useState<FocusSessionRecord[]>([]);
@@ -370,35 +401,225 @@ export function FocuzzzApp() {
     });
   }, [run, privacy.broadcastLive, privacy.hideRank, activeTaskId, photoUrl, avatarIdx]);
 
-  // 5. Live 1-second timer tick (with automatic Pomodoro completion)
+  // 5. Hydrate persisted timestamp timer on mount (survives reloads & device sleep)
+  useEffect(() => {
+    const saved = loadPersistedTimer();
+    if (!saved) return;
+    timerStateRef.current = saved;
+    setMode(saved.mode);
+    setActiveTaskId(saved.activeTaskId);
+    setActiveSkill(saved.activeSkill);
+    setInterruptions(saved.interruptions);
+    const snap = computeTimerSnapshot(saved, Date.now());
+    setElapsed(snap.elapsedSec);
+    setRem(saved.mode === 'up' ? 0 : snap.remSec);
+    if (snap.finished) {
+      setRun(false);
+      setStopped(true);
+    } else {
+      setRun(saved.run);
+      setStopped(saved.stopped);
+    }
+  }, []);
+
+  // Helper: update persisted timer state & sync React UI
+  const commitTimerState = (next: PersistedTimerState) => {
+    timerStateRef.current = next;
+    savePersistedTimer(next);
+    const snap = computeTimerSnapshot(next, Date.now());
+    setMode(next.mode);
+    setRun(next.run);
+    setStopped(next.stopped);
+    setElapsed(snap.elapsedSec);
+    setRem(next.mode === 'up' ? 0 : snap.remSec);
+    setInterruptions(next.interruptions);
+  };
+
+  const startOrResumeTimer = (overrides?: {
+    nextMode?: TimerMode;
+    resetElapsed?: boolean;
+    taskId?: string | null;
+    skill?: string | null;
+  }) => {
+    finishingRef.current = false;
+    requestNotificationPermission().catch(() => {});
+    const cur = timerStateRef.current;
+    const nextMode = overrides?.nextMode !== undefined ? overrides.nextMode : cur.mode;
+    const reset = Boolean(overrides?.resetElapsed);
+    const nextPausedMs = reset ? 0 : cur.pausedElapsedMs;
+    const nextTargetMs = nextMode === 'up' ? null : nextMode * 60_000;
+    const nextTaskId = overrides?.taskId !== undefined ? overrides.taskId : activeTaskId;
+    const nextSkill = overrides?.skill !== undefined ? overrides.skill : activeSkill;
+
+    commitTimerState({
+      mode: nextMode,
+      run: true,
+      stopped: false,
+      startTime: Date.now(),
+      pausedElapsedMs: nextPausedMs,
+      targetDurationMs: nextTargetMs,
+      activeTaskId: nextTaskId,
+      activeSkill: nextSkill,
+      interruptions: reset ? 0 : cur.interruptions,
+      wasInterrupted: reset ? false : cur.wasInterrupted,
+    });
+  };
+
+  const pauseActiveTimer = () => {
+    const cur = timerStateRef.current;
+    if (!cur.run) return;
+    const snap = computeTimerSnapshot(cur, Date.now());
+    commitTimerState({
+      ...cur,
+      run: false,
+      stopped: true,
+      startTime: null,
+      pausedElapsedMs: snap.totalElapsedMs,
+    });
+  };
+
+  const resetActiveTimer = (nextMode: TimerMode = mode) => {
+    finishingRef.current = false;
+    clearPersistedTimer();
+    const targetMs = nextMode === 'up' ? null : nextMode * 60_000;
+    timerStateRef.current = {
+      mode: nextMode,
+      run: false,
+      stopped: false,
+      startTime: null,
+      pausedElapsedMs: 0,
+      targetDurationMs: targetMs,
+      activeTaskId,
+      activeSkill,
+      interruptions: 0,
+      wasInterrupted: false,
+    };
+    setMode(nextMode);
+    setRun(false);
+    setStopped(false);
+    setElapsed(0);
+    setRem(nextMode === 'up' ? 0 : nextMode * 60);
+    setInterruptions(0);
+  };
+
+  // Screen Wake Lock management during active Deep Focus Mode
+  useEffect(() => {
+    let cancelled = false;
+    const syncWakeLock = async () => {
+      if (auth === 'app' && run && keepAwake) {
+        if (!wakeLockRef.current) {
+          const ctrl = await acquireScreenWakeLock();
+          if (!cancelled && ctrl) {
+            wakeLockRef.current = ctrl;
+            setWakeLockActive(true);
+          } else if (ctrl) {
+            ctrl.release();
+          }
+        }
+      } else if (wakeLockRef.current) {
+        await wakeLockRef.current.release();
+        wakeLockRef.current = null;
+        if (!cancelled) setWakeLockActive(false);
+      }
+    };
+    syncWakeLock();
+    return () => {
+      cancelled = true;
+    };
+  }, [auth, run, keepAwake]);
+
+  useEffect(() => {
+    return () => {
+      wakeLockRef.current?.release();
+      wakeLockRef.current = null;
+    };
+  }, []);
+
+  // Timestamp-based ticking (never drifts or freezes when phone sleeps)
   useEffect(() => {
     if (auth !== 'app') return;
-    const id = setInterval(() => {
-      if (run) {
-        if (mode === 'up') {
-          setElapsed((e) => e + 1);
-        } else {
-          setRem((r) => {
-            if (r <= 1) {
-              setRun(false);
-              setStopped(true);
-              return 0;
+
+    const tickFromClock = (fromResume = false) => {
+      const cur = timerStateRef.current;
+      if (!cur.run) return;
+      const snap = computeTimerSnapshot(cur, Date.now());
+      setElapsed(snap.elapsedSec);
+      if (cur.mode !== 'up') setRem(snap.remSec);
+
+      if (snap.finished && !finishingRef.current) {
+        finishingRef.current = true;
+        commitTimerState({
+          ...cur,
+          run: false,
+          stopped: true,
+          startTime: null,
+          pausedElapsedMs: cur.targetDurationMs ?? snap.totalElapsedMs,
+        });
+        playCozyChime();
+        dispatchFocusNotification(TXT[lang].sessionCompleteTitle, TXT[lang].sessionCompleteBody, {
+          tag: 'focuzzz-complete',
+          urgent: true,
+        });
+        if (fromResume) {
+          showToast(TXT[lang].autoFinishedToast);
+        }
+        handleFinishTask();
+      }
+    };
+
+    const tickId = setInterval(() => tickFromClock(false), 250);
+    const peerId = setInterval(() => {
+      setLivePeers((prev) => prev.map((p) => (p.status === 'studying' ? { ...p, elapsedSec: p.elapsedSec + 1 } : p)));
+    }, 1000);
+
+    const handleVisibilityChange = () => {
+      const cur = timerStateRef.current;
+      if (document.visibilityState === 'hidden') {
+        if (cur.run) {
+          // Strict interruption logging + urgent Android/PWA notification
+          const updated: PersistedTimerState = {
+            ...cur,
+            interruptions: cur.interruptions + 1,
+            wasInterrupted: true,
+          };
+          timerStateRef.current = updated;
+          savePersistedTimer(updated);
+          setInterruptions(updated.interruptions);
+          dispatchFocusNotification(TXT[lang].returnToStudyTitle, TXT[lang].returnToStudyBody, {
+            tag: 'focuzzz-return',
+            urgent: true,
+          });
+        }
+      } else if (document.visibilityState === 'visible') {
+        tickFromClock(true);
+        if (cur.run && keepAwake && !wakeLockRef.current) {
+          acquireScreenWakeLock().then((ctrl) => {
+            if (ctrl) {
+              wakeLockRef.current = ctrl;
+              setWakeLockActive(true);
             }
-            return r - 1;
           });
         }
       }
-      setLivePeers((prev) => prev.map((p) => (p.status === 'studying' ? { ...p, elapsedSec: p.elapsedSec + 1 } : p)));
-    }, 1000);
-    return () => clearInterval(id);
-  }, [auth, run, mode]);
+    };
 
-  // Auto-record Pomodoro session when countdown finishes at 00:00
-  useEffect(() => {
-    if (mode !== 'up' && rem === 0 && stopped && !receipt) {
-      handleFinishTask();
-    }
-  }, [mode, rem, stopped]);
+    const handleWindowFocus = () => {
+      tickFromClock(true);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleWindowFocus);
+
+    // Immediate catch-up check on mount/effect start
+    tickFromClock(true);
+
+    return () => {
+      clearInterval(tickId);
+      clearInterval(peerId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleWindowFocus);
+    };
+  }, [auth, lang, keepAwake]);
 
   const roomMembers: RoomMember[] = useMemo(
     () => presenceToRoomMembers(livePeers, supaUser?.id || null),
@@ -447,17 +668,21 @@ export function FocuzzzApp() {
   const handleStartTask = (task: TaskItem) => {
     setActiveTaskId(task.id);
     setActiveSkill(null);
-    setMode('up');
-    setElapsed(0);
-    setStopped(false);
-    setRun(true);
     setTab('focus');
+    startOrResumeTimer({ nextMode: 'up', resetElapsed: true, taskId: task.id, skill: null });
   };
 
   const handleFinishTask = async () => {
-    const durationSeconds = mode === 'up' ? Math.max(60, elapsed) : Math.max(60, (mode as number) * 60 - rem);
+    const cur = timerStateRef.current;
+    const snap = computeTimerSnapshot(cur, Date.now());
+    const durationSeconds =
+      cur.mode === 'up'
+        ? Math.max(60, snap.elapsedSec)
+        : Math.max(60, Math.round((cur.targetDurationMs ?? (cur.mode as number) * 60_000) / 1000) - snap.remSec);
     const loggedMin = Math.max(1, Math.round(durationSeconds / 60));
-    const title = activeTask ? activeTask.title : activeSkill || (mode === 'up' ? L.countUp : `${mode}m Pomodoro`);
+    const title = activeTask
+      ? activeTask.title
+      : activeSkill || (cur.mode === 'up' ? L.countUp : `${cur.mode}m Pomodoro`);
     if (activeTask) {
       const updatedTask = { ...activeTask, done: true };
       const nextTasks = tasks.map((t) => (t.id === activeTask.id ? updatedTask : t));
@@ -491,10 +716,7 @@ export function FocuzzzApp() {
 
     const now = new Date();
     const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    setRun(false);
-    setStopped(false);
-    setElapsed(0);
-    if (mode !== 'up') setRem((mode as number) * 60);
+    resetActiveTimer(cur.mode);
     setActiveTaskId(null);
     setActiveSkill(null);
     setReceipt({ title, min: loggedMin, streak: nextStats.streakDays, time, shared: false });
@@ -598,7 +820,7 @@ export function FocuzzzApp() {
 
         {/* Top Drop-Down Dynamic Notification Banner */}
         {topBanner && (
-          <div className="absolute top-3 md:top-11 left-3 right-3 z-40">
+          <div className="absolute top-safe-banner left-3 right-3 z-50">
             <div
               className="card-panel anim-banner px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-2.5"
               style={{ borderColor: 'var(--a1)', boxShadow: '0 14px 40px rgba(0,0,0,0.55), 0 0 24px var(--halo)' }}
@@ -638,7 +860,7 @@ export function FocuzzzApp() {
           </div>
         ) : (
           <>
-            <main className="flex-1 px-4 pt-3 pb-32 overflow-y-auto no-scrollbar">
+            <main className="flex-1 px-4 pt-safe pb-32 overflow-y-auto no-scrollbar">
               {tab === 'focus' && (
                 <FocusTab
                   lang={lang}
@@ -669,8 +891,7 @@ export function FocuzzzApp() {
                   onGoPulse={() => setTab('pulse')}
                   onSignInNow={openSignInForm}
                   onSwitchTask={() => {
-                    setRun(false);
-                    setStopped(false);
+                    resetActiveTimer(mode);
                     setActiveTaskId(null);
                     setActiveSkill(null);
                     setTab('tasks');
@@ -678,26 +899,17 @@ export function FocuzzzApp() {
                   onWatchLesson={handleOpenMiniPlayer}
                   onCloseMiniPlayer={() => setMiniPlayer(null)}
                   onSelectMode={(m) => {
-                    setMode(m);
-                    setRun(false);
-                    setStopped(false);
-                    if (m === 'up') setElapsed(0);
-                    else setRem(m * 60);
+                    resetActiveTimer(m);
                   }}
                   onToggleRun={() => {
                     if (run) {
-                      setRun(false);
-                      setStopped(true);
+                      pauseActiveTimer();
                     } else {
-                      setRun(true);
-                      setStopped(false);
+                      startOrResumeTimer();
                     }
                   }}
                   onRestart={() => {
-                    setRun(false);
-                    setStopped(false);
-                    setElapsed(0);
-                    if (mode !== 'up') setRem(mode * 60);
+                    resetActiveTimer(mode);
                     showToast(L.restarted);
                   }}
                   onFinishTask={handleFinishTask}
@@ -864,7 +1076,7 @@ export function FocuzzzApp() {
                   onOpenThemeSheet={() => setThemeSheetOpen(true)}
                   onPickLang={setLang}
                   onSignOut={async () => {
-                    setRun(false);
+                    resetActiveTimer('up');
                     if (supaUser) {
                       await signOutUser();
                       setSupaUser(null);
@@ -879,7 +1091,23 @@ export function FocuzzzApp() {
               )}
             </main>
 
+            {/* Fullscreen Immersive Deep Focus Mode (Hides all nav, headers, and distractions) */}
+            {run && (
+              <ImmersiveFocusOverlay
+                lang={lang}
+                mode={mode}
+                elapsed={elapsed}
+                rem={rem}
+                taskTitle={activeTask ? activeTask.title : activeSkill || ''}
+                interruptions={interruptions}
+                wakeLockActive={wakeLockActive}
+                onToggleWakeLock={() => setKeepAwake((v) => !v)}
+                onExitPause={pauseActiveTimer}
+              />
+            )}
+
             {/* Floating Bottom 5-Tab Navigation Bar */}
+            {!run && (
             <nav
               aria-label="Primary"
               className="absolute bottom-3 left-3 right-3 z-30 p-1.5 rounded-[22px] flex items-center gap-1"
@@ -922,6 +1150,7 @@ export function FocuzzzApp() {
                 );
               })}
             </nav>
+            )}
           </>
         )}
 
@@ -1013,10 +1242,8 @@ export function FocuzzzApp() {
             setActiveSkill(sk.title);
             setActiveTaskId(null);
             setOpenSkill(null);
-            setMode('up');
-            setElapsed(0);
-            setRun(true);
             setTab('focus');
+            startOrResumeTimer({ nextMode: 'up', resetElapsed: true, taskId: null, skill: sk.title });
           }}
           onAddSkillTask={(sk) => {
             const newTask: TaskItem = {

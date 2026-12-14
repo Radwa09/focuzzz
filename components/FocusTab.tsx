@@ -1,7 +1,8 @@
 'use client';
 
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { MOODS, TAGS, THEMES, TXT } from '@/data/i18n';
+import { formatTimerClock, parseSmartDuration } from '@/lib/focusEngine';
 import { LangKey, MoodKey, RoomMember, TaskItem, ThemeKey, TimerMode } from '@/types/focuzzz';
 import { CafeWindowScene, StandaloneCatMascot, UserAvatar } from './MascotAndAvatars';
 import { MiniPlayerLesson, YouTubeMiniPlayer } from './YouTubeMiniPlayer';
@@ -22,10 +23,7 @@ const DIAL_TICKS = Array.from({ length: 60 }, (_, i) => {
 });
 
 function fmtMMSS(sec: number) {
-  const s = Math.max(0, Math.floor(sec));
-  const m = Math.floor(s / 60);
-  const r = s % 60;
-  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+  return formatTimerClock(sec);
 }
 
 export function FocusTab({
@@ -106,15 +104,28 @@ export function FocusTab({
   onWarmRoom: () => void;
 }) {
   const L = TXT[lang];
+  const [customOpen, setCustomOpen] = useState(false);
+  const [customInput, setCustomInput] = useState('');
+  const parsedCustom = useMemo(() => parseSmartDuration(customInput), [customInput]);
+
   const isCafe = theme === 'cafe';
   const isCosmic = theme === 'cosmic' || theme === 'abyss';
   const isCountUp = mode === 'up';
+  const isStandardPreset = mode === 'up' || mode === 25 || mode === 50 || mode === 60 || mode === 90;
   const clockSec = isCountUp ? elapsed : rem;
-  const prog = isCountUp ? (elapsed % 3600) / 3600 : 1 - rem / ((mode as number) * 60);
+  const prog = isCountUp ? (elapsed % 3600) / 3600 : Math.min(1, Math.max(0, 1 - rem / ((mode as number) * 60)));
   const ringOff = (753.98 * (1 - prog)).toFixed(2);
   const rad = ((prog * 360 - 90) * Math.PI) / 180;
   const hx = (150 + 120 * Math.cos(rad)).toFixed(2);
   const hy = (150 + 120 * Math.sin(rad)).toFixed(2);
+
+  const applyCustomDuration = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!parsedCustom.minutes) return;
+    onSelectMode(parsedCustom.minutes);
+    setCustomOpen(false);
+    setCustomInput('');
+  };
 
   const hasActiveFocus = !!(activeTask || activeSkill);
   const activeTitle = activeTask ? activeTask.title : activeSkill || '';
@@ -366,7 +377,7 @@ export function FocusTab({
         />
       )}
 
-      {/* Mode / Preset Strip */}
+      {/* Mode / Preset Strip + Smart Custom Time Input */}
       <div className="fo-dim flex items-center justify-center gap-1.5 mt-3.5 flex-wrap">
         {(['up', 25, 50, 60, 90] as TimerMode[]).map((v) => {
           const on = v === mode;
@@ -374,8 +385,11 @@ export function FocusTab({
             <button
               key={String(v)}
               type="button"
-              onClick={() => onSelectMode(v)}
-              className="press h-7 px-2.5 rounded-full font-mono-ed text-[11px] font-medium cursor-pointer"
+              onClick={() => {
+                setCustomOpen(false);
+                onSelectMode(v);
+              }}
+              className="press h-7 px-2.5 rounded-full font-sans tabular-nums text-[11px] font-medium cursor-pointer"
               style={{
                 background: on ? 'var(--soft)' : 'transparent',
                 color: on ? 'var(--ink)' : 'var(--muted)',
@@ -386,7 +400,65 @@ export function FocusTab({
             </button>
           );
         })}
+        <button
+          type="button"
+          id="custom-time-toggle-btn"
+          onClick={() => setCustomOpen((v) => !v)}
+          className="press h-7 px-2.5 rounded-full font-sans tabular-nums text-[11px] font-semibold cursor-pointer"
+          style={{
+            background: customOpen || !isStandardPreset ? 'var(--soft)' : 'transparent',
+            color: customOpen || !isStandardPreset ? 'var(--ink)' : 'var(--a2)',
+            border: `1px solid ${customOpen || !isStandardPreset ? 'var(--a1)' : 'var(--line)'}`,
+          }}
+        >
+          {!isStandardPreset && typeof mode === 'number' ? `⏱ ${mode}m` : `+ ${L.customTimeBtn}`}
+        </button>
       </div>
+
+      {/* Smart Focus Time Input (2h, 1h 30m, 45m, 120m) */}
+      {customOpen && (
+        <form
+          onSubmit={applyCustomDuration}
+          className="card-panel anim-up mt-2.5 px-3 py-2.5 rounded-2xl"
+          style={{ borderColor: 'var(--line-strong)' }}
+        >
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              id="smart-time-input"
+              value={customInput}
+              onChange={(e) => setCustomInput(e.target.value)}
+              placeholder={L.customTimePh}
+              dir="ltr"
+              autoFocus
+              className="flex-1 h-9 px-3 rounded-xl text-xs font-sans tabular-nums"
+              style={{
+                background: 'var(--bg)',
+                border: '1px solid var(--line)',
+                color: 'var(--ink)',
+              }}
+            />
+            <button
+              type="submit"
+              disabled={!parsedCustom.minutes}
+              className="primary-btn h-9 px-3.5 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-40"
+            >
+              {L.customTimeApply}
+            </button>
+          </div>
+          <div className="mt-1.5 text-[11px] font-medium px-1" style={{ color: parsedCustom.minutes ? 'var(--a2)' : 'var(--muted)' }}>
+            {customInput.trim()
+              ? parsedCustom.minutes
+                ? lang === 'ar'
+                  ? `✦ ${parsedCustom.previewAr}`
+                  : `✦ ${parsedCustom.previewEn}`
+                : L.customTimeInvalid
+              : lang === 'ar'
+                ? 'مثال: 2h أو 1h 30m أو 45m أو 120'
+                : 'Examples: 2h, 1h 30m, 45m, 120m, or 90'}
+          </div>
+        </form>
+      )}
 
       {/* GIANT TIMER CENTERPIECE */}
       {isCafe ? (
@@ -401,7 +473,7 @@ export function FocusTab({
             >
               {statusText}
             </span>
-            <div id="timer-clock" dir="ltr" role="timer" className="tabular font-bold text-[62px] leading-none mt-1" style={{ fontFamily: 'var(--clock-font)' }}>
+            <div id="timer-clock" dir="ltr" role="timer" className="font-sans tabular-nums font-bold text-[52px] leading-none mt-1">
               {fmtMMSS(clockSec)}
             </div>
             <div className="mt-3 mx-auto max-w-[230px] h-2 rounded-full overflow-hidden" style={{ background: 'var(--bg)' }}>
@@ -490,8 +562,7 @@ export function FocusTab({
                 id="timer-clock"
                 dir="ltr"
                 role="timer"
-                className="tabular text-[60px] font-light leading-none mt-1.5"
-                style={{ fontFamily: 'var(--clock-font)' }}
+                className="font-sans tabular-nums text-[50px] font-light leading-none mt-1.5"
               >
                 {fmtMMSS(clockSec)}
               </div>
