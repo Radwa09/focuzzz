@@ -19,6 +19,7 @@ import {
   loadRealFriends,
   loadRoomMessages180d,
   loadStudySessions,
+  loadSyncedCourses,
   loadTasks,
   loadUserProfile,
   loadUserStudyRooms,
@@ -26,6 +27,7 @@ import {
   migrateGuestTasksToUser,
   persistRoomMessage,
   presenceToRoomMembers,
+  publishSyncedCourse,
   recordStudySession,
   resolveInviteRoom,
   saveCommunityCourses,
@@ -33,6 +35,8 @@ import {
   sendActiveHeartbeat,
   signOutUser,
   subscribeToStudyRoom,
+  subscribeUserRealtimeSync,
+  syncCourseProgress,
   updateUserAvatar,
   uploadAndSaveAvatarFile,
 } from '@/lib/focuzzzBackend';
@@ -204,7 +208,7 @@ export function FocuzzzApp() {
       setDailyGoalMin(DEFAULT_DAILY_GOAL_MINUTES);
       setSessions(await loadStudySessions(null));
       setTasks(await loadTasks(null));
-      setCourses(loadCommunityCourses(null));
+      setCourses(await loadSyncedCourses(null));
       setRooms([]);
       setActiveRoom(null);
       setFriends([]);
@@ -219,10 +223,11 @@ export function FocuzzzApp() {
     await ensureUserProfileSynced(u);
     sendActiveHeartbeat(u);
 
-    const [profile, sess, userTasks, userRooms, userFriends, pathlyData] = await Promise.all([
+    const [profile, sess, userTasks, syncedCourses, userRooms, userFriends, pathlyData] = await Promise.all([
       loadUserProfile(u),
       loadStudySessions(u),
       loadTasks(u),
+      loadSyncedCourses(u),
       loadUserStudyRooms(u),
       loadRealFriends(u),
       loadPathlyTrackAndSkills(u),
@@ -247,7 +252,7 @@ export function FocuzzzApp() {
         userAvatarUrl: profile.avatarUrl,
       });
     }
-    setCourses(loadCommunityCourses(u));
+    setCourses(syncedCourses);
     setRooms(userRooms);
     if (userRooms.length > 0 && !activeRoom) setActiveRoom(userRooms[0]);
     setFriends(userFriends);
@@ -322,6 +327,65 @@ export function FocuzzzApp() {
     const id = setInterval(() => sendActiveHeartbeat(supaUser), 120_000);
     return () => clearInterval(id);
   }, [supaUser, auth, run]);
+
+  // 3b. Bi-Directional Realtime Sync (focuzzz-study.vercel.app <-> focuzzz-web.vercel.app / APK)
+  // Subscribes to postgres_changes + silently refetches on visibilitychange/focus
+  useEffect(() => {
+    if (!supaUser) return;
+    const u = supaUser;
+    let lastSyncAt = 0;
+
+    const refreshAll = async (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastSyncAt < 4000) return;
+      lastSyncAt = now;
+      const [profile, sess, userTasks, syncedCourses] = await Promise.all([
+        loadUserProfile(u),
+        loadStudySessions(u),
+        loadTasks(u),
+        loadSyncedCourses(u),
+      ]);
+      setUserName(profile.displayName);
+      setPhotoUrl(profile.avatarUrl || null);
+      setDailyGoalMin(profile.dailyGoalMinutes);
+      setSessions(sess);
+      setTasks(userTasks);
+      setCourses(syncedCourses);
+    };
+
+    const unsub = subscribeUserRealtimeSync(u.id, {
+      onSessionsChange: () => {
+        loadStudySessions(u).then(setSessions);
+      },
+      onProfileChange: () => {
+        loadUserProfile(u).then((p) => {
+          setUserName(p.displayName);
+          setPhotoUrl(p.avatarUrl || null);
+          setDailyGoalMin(p.dailyGoalMinutes);
+        });
+      },
+      onTasksChange: () => {
+        loadTasks(u).then(setTasks);
+      },
+      onCoursesChange: () => {
+        loadSyncedCourses(u).then(setCourses);
+      },
+    });
+
+    const onVis = () => {
+      if (document.visibilityState === 'visible') refreshAll(false);
+    };
+    const onWinFocus = () => refreshAll(false);
+
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', onWinFocus);
+
+    return () => {
+      unsub();
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', onWinFocus);
+    };
+  }, [supaUser?.id]);
 
   // 4. Load 180-day room chat & subscribe to Supabase Realtime Presence/Broadcast for activeRoom
   useEffect(() => {
@@ -1018,9 +1082,15 @@ export function FocuzzzApp() {
                   onSignInNow={openSignInForm}
                   onOpenUpload={() => requireAuth('upload', () => setUploadCourseOpen(true))}
                   onToggleEnroll={(id) => {
-                    const next = courses.map((c) => (c.id === id ? { ...c, enrolled: !c.enrolled } : c));
+                    let nextEnrolled = true;
+                    const next = courses.map((c) => {
+                      if (c.id !== id) return c;
+                      nextEnrolled = !c.enrolled;
+                      return { ...c, enrolled: nextEnrolled };
+                    });
                     setCourses(next);
                     saveCommunityCourses(supaUser, next);
+                    syncCourseProgress(supaUser, id, nextEnrolled);
                   }}
                   onAddCourseToTasks={(c) => {
                     const newTask: TaskItem = {
@@ -1200,6 +1270,7 @@ export function FocuzzzApp() {
             const next = [c, ...courses];
             setCourses(next);
             saveCommunityCourses(supaUser, next);
+            publishSyncedCourse(supaUser, c);
             setUploadCourseOpen(false);
             showToast(L.courseAdded);
           }}

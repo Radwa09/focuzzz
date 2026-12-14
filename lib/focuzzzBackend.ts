@@ -31,8 +31,10 @@ export interface FocusSessionRecord {
 
 export interface ComputedFocusStats {
   todayMinutes: number;
+  totalFocusMinutes: number;
   goalPercent: number;
   streakDays: number;
+  longestStreak: number;
   weekHours: number[];
   totalSessions: number;
 }
@@ -388,7 +390,7 @@ export async function loadAdminMonitorData(): Promise<{
 
 export function subscribeAdminActivityRealtime(onChange: () => void): () => void {
   const sb = getSupabaseClient();
-  if (!sb) return () => {};
+  if (!sb) return () => { };
   const ch = sb
     .channel('focuzzz-admin-activity')
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'activity_logs' }, () => onChange())
@@ -579,12 +581,14 @@ export function computeFocusStats(
   const todayKey = localDateKey(now.toISOString());
 
   let todayMinutes = 0;
+  let totalFocusMinutes = 0;
   const dayMinutes = new Map<string, number>();
 
   for (const s of sessions) {
     const mins = Math.max(1, Number(s.durationMin) || Math.round((Number(s.durationSeconds) || 60) / 60));
     const k = localDateKey(s.completedAt);
     dayMinutes.set(k, (dayMinutes.get(k) || 0) + mins);
+    totalFocusMinutes += mins;
     if (k === todayKey) todayMinutes += mins;
   }
 
@@ -596,6 +600,23 @@ export function computeFocusStats(
   while (dayMinutes.has(localDateKey(cursor.toISOString()))) {
     streakDays++;
     cursor.setDate(cursor.getDate() - 1);
+  }
+
+  // Compute longest consecutive streak across all recorded days
+  const sortedDays = Array.from(dayMinutes.keys()).sort();
+  let longestStreak = streakDays;
+  let runLen = 0;
+  let prevDayMs: number | null = null;
+  for (const dk of sortedDays) {
+    const [yy, mm, dd] = dk.split('-').map(Number);
+    const curMs = Date.UTC(yy, mm - 1, dd);
+    if (prevDayMs !== null && curMs - prevDayMs === 86_400_000) {
+      runLen++;
+    } else {
+      runLen = 1;
+    }
+    if (runLen > longestStreak) longestStreak = runLen;
+    prevDayMs = curMs;
   }
 
   const weekHours: number[] = [];
@@ -611,8 +632,10 @@ export function computeFocusStats(
 
   return {
     todayMinutes,
+    totalFocusMinutes,
     goalPercent,
     streakDays,
+    longestStreak,
     weekHours,
     totalSessions: sessions.length,
   };
@@ -679,6 +702,18 @@ export async function recordStudySession(
     {
       user_id: user.id,
       ...(isUuid(record.taskId) ? { task_id: record.taskId } : {}),
+      task_title: record.title,
+      subject: record.skill || record.title,
+      source: 'mobile',
+      duration_seconds: record.durationSeconds,
+      duration_minutes: record.durationMin,
+      started_at: startedAt,
+      ended_at: record.completedAt,
+      completed_at: record.completedAt,
+    },
+    {
+      user_id: user.id,
+      ...(isUuid(record.taskId) ? { task_id: record.taskId } : {}),
       duration_seconds: record.durationSeconds,
       duration_minutes: record.durationMin,
       started_at: startedAt,
@@ -707,6 +742,24 @@ export async function recordStudySession(
     lastErr = error.message;
     console.warn('[Focuzzz] study_sessions insert attempt failed:', error.message);
     if (error.code === '42501') break; // RLS policy violation, don't retry
+  }
+
+  // Sync updated streak & total focus minutes to `profiles` for instant web/mobile parity
+  const stats = computeFocusStats(next);
+  const nowIso = new Date().toISOString();
+  const profilePayloads: Array<Record<string, any>> = [
+    {
+      total_focus_minutes: stats.totalFocusMinutes,
+      current_streak: stats.streakDays,
+      longest_streak: stats.longestStreak,
+      last_seen_at: nowIso,
+    },
+    { last_seen_at: nowIso },
+  ];
+  for (const pp of profilePayloads) {
+    const { error: pErr } = await sb.from('profiles').update(pp).eq('id', user.id);
+    if (!pErr) break;
+    if (pErr.code === '42501') break;
   }
 
   return { sessions: next, dbError: lastErr };
@@ -784,6 +837,18 @@ export async function saveTaskItem(
   if (!sb) return { error: 'Supabase not configured' };
 
   const payloads: Array<Record<string, any>> = [
+    {
+      id: task.id,
+      user_id: user.id,
+      title: task.title,
+      completed: task.done,
+      is_completed: task.done,
+      tag: task.tag,
+      target_minutes: task.min,
+      skill: task.skill || null,
+      lesson_id: task.lessonId || null,
+      youtube_url: task.ytUrl || null,
+    },
     {
       id: task.id,
       user_id: user.id,
@@ -1053,7 +1118,7 @@ export async function addFriendByHandle(user: User, query: string): Promise<{ ok
   }
 }
 
-/** 7. Real Uploaded / Community Courses (per-user + public shared storage) */
+/** 7. Real Uploaded / Community Courses + Bi-Directional Supabase `courses` & `course_progress` Sync */
 export function loadCommunityCourses(user: User | null): CommunityCourse[] {
   const own = loadStore<CommunityCourse[]>(user ? `courses_${user.id}` : 'guest_courses', []);
   const pub = loadStore<CommunityCourse[]>('public_courses_shared', []);
@@ -1066,6 +1131,146 @@ export function saveCommunityCourses(user: User | null, list: CommunityCourse[])
   saveStore(user ? `courses_${user.id}` : 'guest_courses', list);
   const pubOnly = list.filter((c) => c.isPublic);
   saveStore('public_courses_shared', pubOnly);
+}
+
+export async function loadSyncedCourses(user: User | null): Promise<CommunityCourse[]> {
+  const local = loadCommunityCourses(user);
+  const sb = getSupabaseClient();
+  if (!sb) return local;
+
+  try {
+    const query = user
+      ? sb.from('courses').select('*').or(`is_public.eq.true,user_id.eq.${user.id}`).order('created_at', { ascending: false }).limit(100)
+      : sb.from('courses').select('*').eq('is_public', true).order('created_at', { ascending: false }).limit(100);
+
+    const [{ data: courseRows, error: cErr }, progRes] = await Promise.all([
+      query,
+      user
+        ? sb.from('course_progress').select('course_id, enrolled, completed').eq('user_id', user.id)
+        : Promise.resolve({ data: null, error: null }),
+    ]);
+
+    if (cErr || !courseRows) return local;
+
+    const enrolledSet = new Set<string>();
+    for (const p of ((progRes?.data || []) as any[])) {
+      if (p.enrolled || p.completed) enrolledSet.add(String(p.course_id));
+    }
+
+    const remote: CommunityCourse[] = (courseRows as any[]).map((r) => ({
+      id: String(r.id),
+      title: r.title || 'Course',
+      desc: r.description || r.desc || '',
+      cat: r.category || r.cat || 'Study',
+      author: r.author_name || r.author || 'Community',
+      isPublic: r.is_public !== false,
+      enrolled: enrolledSet.has(String(r.id)) || Boolean(user && r.user_id === user.id),
+      dur: r.duration || r.dur || 'YouTube',
+      url: r.youtube_url || r.url || '',
+      videoId: r.video_id || '',
+      res: r.resource_url || r.res || undefined,
+    }));
+
+    const map = new Map<string, CommunityCourse>();
+    for (const c of [...local, ...remote]) map.set(c.id, c);
+    const merged = Array.from(map.values());
+    saveCommunityCourses(user, merged);
+    return merged;
+  } catch (err) {
+    console.warn('[Focuzzz] loadSyncedCourses fallback:', err);
+    return local;
+  }
+}
+
+export async function publishSyncedCourse(user: User | null, course: CommunityCourse): Promise<void> {
+  if (!user) return;
+  const sb = getSupabaseClient();
+  if (!sb) return;
+  const { error } = await sb.from('courses').upsert(
+    {
+      id: course.id,
+      user_id: user.id,
+      title: course.title,
+      description: course.desc,
+      category: course.cat,
+      author_name: course.author,
+      is_public: course.isPublic,
+      duration: course.dur,
+      youtube_url: course.url,
+      video_id: course.videoId,
+      resource_url: course.res || null,
+    },
+    { onConflict: 'id' }
+  );
+  if (error) {
+    console.warn('[Focuzzz] courses upsert notice (run supabase/sync_web_and_mobile.sql if missing):', error.message);
+  }
+}
+
+export async function syncCourseProgress(user: User | null, courseId: string, enrolled: boolean): Promise<void> {
+  if (!user) return;
+  const sb = getSupabaseClient();
+  if (!sb) return;
+  const { error } = await sb.from('course_progress').upsert(
+    {
+      user_id: user.id,
+      course_id: courseId,
+      enrolled,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'user_id,course_id' }
+  );
+  if (error) {
+    console.warn('[Focuzzz] course_progress upsert notice:', error.message);
+  }
+}
+
+/**
+ * 7b. Bi-Directional Supabase Realtime (`postgres_changes`) Sync
+ * Keeps sessions, profile stats/streak, tasks, and courses live across focuzzz-study.vercel.app & Android APK.
+ */
+export function subscribeUserRealtimeSync(
+  userId: string,
+  callbacks: {
+    onSessionsChange: () => void;
+    onProfileChange: () => void;
+    onTasksChange: () => void;
+    onCoursesChange: () => void;
+  }
+): () => void {
+  const sb = getSupabaseClient();
+  if (!sb || !userId) return () => {};
+
+  const ch = sb
+    .channel(`focuzzz-user-sync:${userId}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'study_sessions', filter: `user_id=eq.${userId}` },
+      () => callbacks.onSessionsChange()
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'profiles', filter: `id=eq.${userId}` },
+      () => callbacks.onProfileChange()
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'tasks', filter: `user_id=eq.${userId}` },
+      () => callbacks.onTasksChange()
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'course_progress', filter: `user_id=eq.${userId}` },
+      () => callbacks.onCoursesChange()
+    )
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'courses' }, () =>
+      callbacks.onCoursesChange()
+    )
+    .subscribe();
+
+  return () => {
+    sb.removeChannel(ch);
+  };
 }
 
 /** 8. Supabase Realtime Study Room Subscription (Presence + Broadcast + 50-member cap) */
