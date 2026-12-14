@@ -207,17 +207,18 @@ export function Modals({
           <div className="grid grid-cols-2 gap-2.5 mt-4">
             {THEMES.map((th, idx) => {
               const on = theme === th.k;
+              const isLight = th.k === 'lavender';
               return (
                 <button
                   key={th.k}
                   type="button"
                   data-theme-pick={th.k}
                   onClick={() => onPickTheme(th.k)}
-                  className="press p-3 rounded-2xl text-start cursor-pointer"
+                  className={`press p-3 rounded-2xl text-start cursor-pointer ${isLight ? 'col-span-2' : ''}`}
                   style={{
                     background: th.bg,
-                    border: `2px solid ${on ? th.sw : 'rgba(255,255,255,0.12)'}`,
-                    color: '#FAFAFA',
+                    border: `2px solid ${on ? th.sw : isLight ? '#D8CCFF' : 'rgba(255,255,255,0.12)'}`,
+                    color: isLight ? '#0F0A1E' : '#FAFAFA',
                   }}
                 >
                   <div className="flex items-center justify-between">
@@ -229,7 +230,9 @@ export function Modals({
                     )}
                   </div>
                   <div className="text-xs font-bold mt-2.5">{L.th[idx]}</div>
-                  <div className="text-[10px] mt-0.5 opacity-70">{L.thDesc[idx]}</div>
+                  <div className="text-[10px] mt-0.5" style={{ opacity: isLight ? 0.78 : 0.7 }}>
+                    {L.thDesc[idx]}
+                  </div>
                 </button>
               );
             })}

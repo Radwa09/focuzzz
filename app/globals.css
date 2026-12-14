@@ -88,6 +88,31 @@
   --clock-font: 'Inter', 'IBM Plex Sans Arabic', sans-serif;
 }
 
+[data-theme='lavender'] {
+  --bg: #f3eeff;
+  --bg2: #f8f5ff;
+  --surface: #ffffff;
+  --surface-2: #ede6ff;
+  --line: #e4dcff;
+  --line-strong: rgba(109, 40, 217, 0.34);
+  --ink: #0f0a1e;
+  --muted: #5b5470;
+  --a1: #6d28d9;
+  --a2: #7c3aed;
+  --on-a1: #ffffff;
+  --soft: rgba(124, 58, 237, 0.12);
+  --halo: rgba(124, 58, 237, 0.22);
+  --lamp: #7c3aed;
+  --lamp-rgb: 124, 58, 237;
+  --outer: #e9e2ff;
+  --btn-shadow: 0 10px 26px rgba(109, 40, 217, 0.24);
+  --clock-font: 'Inter', 'Cairo', 'IBM Plex Sans Arabic', sans-serif;
+}
+
+[data-theme='lavender'] .card-panel {
+  box-shadow: 0 4px 16px rgba(109, 40, 217, 0.06);
+}
+
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;

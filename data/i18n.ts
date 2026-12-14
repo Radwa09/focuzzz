@@ -30,6 +30,12 @@ export const THEMES: Array<{
     sw: '#38BDF8',
     fill: 'radial-gradient(circle at 35% 30%, #BAE6FD, #0284C7 78%)',
   },
+  {
+    k: 'lavender',
+    bg: '#F3EEFF',
+    sw: '#6D28D9',
+    fill: 'linear-gradient(135deg, #6D28D9 0%, #8B5CF6 52%, #F3EEFF 100%)',
+  },
 ];
 
 export const MOODS: Array<{ k: MoodKey; ar: string; en: string; col: string }> = [
@@ -276,12 +282,13 @@ export const TXT: Record<LangKey, Record<string, any>> = {
     d4: 'يخفي إشعارات الدردشة طالما المؤقت يعمل.',
     note1: 'يُحتفظ بسجل الدردشة 180 يومًا',
     note2: 'غرف الدعوة الخاصة حتى 50 عضوًا',
-    th: ['أوبسيديان', 'مدار كوني', 'مقهى الليل', 'هاوية الليل'],
+    th: ['أوبسيديان', 'مدار كوني', 'مقهى الليل', 'هاوية الليل', 'لافندر الدراسة'],
     thDesc: [
-      'أسود نقي وبساطة فائقة',
+      'أسود نقي ولمسة دافئة',
       'سديم بنفسجي ونجوم لامعة',
       'نافذة دافئة مع القطة موشي',
       'أزرق بحري عميق وهادئ',
+      'لافندر ناعم وبنفسجي مشرق',
     ],
     nav: {
       focus: 'التركيز',
@@ -521,12 +528,13 @@ export const TXT: Record<LangKey, Record<string, any>> = {
     d4: 'Silences room chat pings while your timer runs.',
     note1: 'Chat history retained for 180 days',
     note2: 'Private invite rooms hold up to 50 members',
-    th: ['Obsidian', 'Cosmic Orbit', 'Midnight Café', 'Midnight Abyss'],
+    th: ['Obsidian', 'Cosmic Orbit', 'Midnight Café', 'Midnight Abyss', 'Study Violet'],
     thDesc: [
-      'Pure pitch-black minimalism',
+      'Matte charcoal & terracotta glow',
       'Deep violet nebula & glowing ring',
       'Cozy window with Mochi the cat',
       'Deep ocean navy & sky cyan',
+      'Soft lavender-white & electric violet',
     ],
     nav: {
       focus: 'Focus',

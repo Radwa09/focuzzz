@@ -1,4 +1,4 @@
-export type ThemeKey = 'obsidian' | 'cosmic' | 'cafe' | 'abyss';
+export type ThemeKey = 'obsidian' | 'cosmic' | 'cafe' | 'abyss' | 'lavender';
 export type LangKey = 'ar' | 'en';
 export type TabKey = 'focus' | 'tasks' | 'lounge' | 'path' | 'pulse';
 export type TimerMode = 'up' | number;
