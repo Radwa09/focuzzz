@@ -2,8 +2,30 @@
 @tailwind components;
 @tailwind utilities;
 
-/* === 5 ORGANIZED THEMES (DEFAULT: STUDY VIOLET / LAVENDER — STRICTLY NO GREEN) === */
+/* === 5 ORGANIZED THEMES (DEFAULT: FOCUS OBSERVATORY OBSIDIAN — STRICTLY NO GREEN) === */
 :root,
+[data-theme='obsidian'] {
+  --bg: #0a0a0b;
+  --bg2: #101012;
+  --surface: #141416;
+  --surface-2: #1c1c20;
+  --line: #222226;
+  --line-strong: rgba(255, 255, 255, 0.24);
+  --ink: #fafafa;
+  --muted: #8e8e98;
+  --a1: #fafafa;
+  --a2: #e4e4e7;
+  --on-a1: #0a0a0b;
+  --soft: rgba(255, 255, 255, 0.08);
+  --halo: rgba(255, 255, 255, 0.1);
+  --lamp: #f5e6c8;
+  --lamp-rgb: 245, 230, 200;
+  --outer: #050506;
+  --btn-shadow: none;
+  --brand-zzz: #7c3aed;
+  --clock-font: 'Cormorant Garamond', Georgia, serif;
+}
+
 [data-theme='lavender'] {
   --bg: #f3eeff;
   --bg2: #f8f5ff;
@@ -23,28 +45,6 @@
   --outer: #e9e2ff;
   --btn-shadow: 0 10px 26px rgba(109, 40, 217, 0.24);
   --brand-zzz: #6d28d9;
-  --clock-font: 'Inter', 'Cairo', 'IBM Plex Sans Arabic', sans-serif;
-}
-
-[data-theme='obsidian'] {
-  --bg: #09090b;
-  --bg2: #121216;
-  --surface: #121216;
-  --surface-2: #1c1c22;
-  --line: rgba(255, 255, 255, 0.09);
-  --line-strong: rgba(255, 255, 255, 0.25);
-  --ink: #fafafa;
-  --muted: #8e8e98;
-  --a1: #fafafa;
-  --a2: #d4d4d8;
-  --on-a1: #09090b;
-  --soft: rgba(255, 255, 255, 0.1);
-  --halo: rgba(255, 255, 255, 0.12);
-  --lamp: #f5e6c8;
-  --lamp-rgb: 245, 230, 200;
-  --outer: #040406;
-  --btn-shadow: none;
-  --brand-zzz: #7c3aed;
   --clock-font: 'Inter', 'Cairo', 'IBM Plex Sans Arabic', sans-serif;
 }
 

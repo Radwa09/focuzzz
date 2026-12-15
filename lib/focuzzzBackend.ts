@@ -10,6 +10,7 @@ import {
   FriendItem,
   LiveSkill,
   LiveTrack,
+  RoomJoinRequest,
   RoomMember,
   StudyRoom,
   TaskItem,
@@ -939,23 +940,197 @@ export async function loadUserStudyRooms(user: User): Promise<StudyRoom[]> {
       .from('study_rooms')
       .select('*')
       .order('created_at', { ascending: false })
-      .limit(30);
+      .limit(40);
     if (error) {
       console.warn('[Focuzzz] study_rooms select error:', error.message);
       return [];
     }
-    return (data || []).map((r: any) => ({
-      id: String(r.id),
-      name: r.name || r.title || 'Study Room',
-      inviteCode: r.invite_code || undefined,
-      cat: r.category || r.track || 'Study',
-      memberCount: Number(r.member_count ?? 1),
-      maxMembers: Math.min(MAX_ROOM_MEMBERS, Number(r.max_members ?? MAX_ROOM_MEMBERS)),
-      isPrivate: Boolean(r.is_private),
-    }));
+    const rows = (data || []) as any[];
+    const hostIds = Array.from(
+      new Set(rows.map((r) => r.owner_id || r.created_by).filter(Boolean).map(String))
+    );
+    const hostMap = new Map<string, { name: string; avatarUrl: string | null }>();
+    if (hostIds.length > 0) {
+      const { data: profs } = await sb
+        .from('profiles')
+        .select('id, display_name, full_name, username, avatar_url')
+        .in('id', hostIds);
+      for (const p of (profs || []) as any[]) {
+        hostMap.set(String(p.id), {
+          name: p.display_name || p.full_name || p.username || 'Host',
+          avatarUrl: p.avatar_url || null,
+        });
+      }
+    }
+
+    return rows.map((r: any) => {
+      const hid = r.owner_id || r.created_by ? String(r.owner_id || r.created_by) : undefined;
+      const host = hid ? hostMap.get(hid) : undefined;
+      return {
+        id: String(r.id),
+        name: r.name || r.title || 'Study Room',
+        inviteCode: r.invite_code || undefined,
+        cat: r.category || r.track || 'Study',
+        memberCount: Number(r.member_count ?? 1),
+        maxMembers: Math.min(MAX_ROOM_MEMBERS, Number(r.max_members ?? MAX_ROOM_MEMBERS)),
+        isPrivate: Boolean(r.is_private),
+        requiresApproval: Boolean(r.requires_approval ?? r.is_private),
+        hostId: hid,
+        hostName: host?.name || (hid === user.id ? 'You' : 'Host'),
+        hostAvatarUrl: host?.avatarUrl || null,
+      };
+    });
   } catch {
     return [];
   }
+}
+
+/** 5b. Owner-Approved Room Join Requests (`room_join_requests`) */
+export async function loadRoomJoinRequests(user: User): Promise<{
+  incoming: RoomJoinRequest[];
+  outgoing: RoomJoinRequest[];
+}> {
+  const sb = getSupabaseClient();
+  if (!sb) return { incoming: [], outgoing: [] };
+  try {
+    const { data, error } = await sb
+      .from('room_join_requests')
+      .select('*')
+      .or(`host_id.eq.${user.id},requester_id.eq.${user.id}`)
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (error || !data) return { incoming: [], outgoing: [] };
+
+    const rows = data as any[];
+    const userIds = Array.from(new Set(rows.map((r) => String(r.requester_id)).filter(Boolean)));
+    const roomIds = Array.from(new Set(rows.map((r) => String(r.room_id)).filter(Boolean)));
+
+    const [profRes, roomRes] = await Promise.all([
+      userIds.length > 0
+        ? sb.from('profiles').select('id, display_name, full_name, username, avatar_url').in('id', userIds)
+        : Promise.resolve({ data: [] }),
+      roomIds.length > 0
+        ? sb.from('study_rooms').select('id, name, title').in('id', roomIds)
+        : Promise.resolve({ data: [] }),
+    ]);
+
+    const profMap = new Map<string, { name: string; avatarUrl: string | null }>();
+    for (const p of ((profRes.data || []) as any[])) {
+      profMap.set(String(p.id), {
+        name: p.display_name || p.full_name || p.username || 'Student',
+        avatarUrl: p.avatar_url || null,
+      });
+    }
+    const roomMap = new Map<string, string>();
+    for (const rm of ((roomRes.data || []) as any[])) {
+      roomMap.set(String(rm.id), rm.name || rm.title || 'Study Room');
+    }
+
+    const mapped: RoomJoinRequest[] = rows.map((r) => {
+      const reqProf = profMap.get(String(r.requester_id));
+      return {
+        id: String(r.id),
+        roomId: String(r.room_id),
+        roomName: roomMap.get(String(r.room_id)) || 'Study Room',
+        requesterId: String(r.requester_id),
+        requesterName: reqProf?.name || 'Student',
+        requesterAvatarUrl: reqProf?.avatarUrl || null,
+        hostId: String(r.host_id),
+        status: (r.status === 'accepted' || r.status === 'rejected' ? r.status : 'pending') as
+          | 'pending'
+          | 'accepted'
+          | 'rejected',
+        createdAt: r.created_at || new Date().toISOString(),
+      };
+    });
+
+    return {
+      incoming: mapped.filter((r) => r.hostId === user.id && r.status === 'pending'),
+      outgoing: mapped.filter((r) => r.requesterId === user.id),
+    };
+  } catch (err) {
+    console.warn('[Focuzzz] loadRoomJoinRequests fallback:', err);
+    return { incoming: [], outgoing: [] };
+  }
+}
+
+export async function sendRoomJoinRequest(
+  user: User,
+  room: StudyRoom
+): Promise<{ ok: boolean; error?: string }> {
+  const sb = getSupabaseClient();
+  if (!sb) return { ok: false, error: 'Supabase not configured' };
+  const hostId = room.hostId;
+  if (!hostId) return { ok: false, error: 'Room host unavailable' };
+  const { error } = await sb.from('room_join_requests').insert({
+    room_id: room.id,
+    requester_id: user.id,
+    host_id: hostId,
+    status: 'pending',
+  });
+  if (error) {
+    console.warn('[Focuzzz] sendRoomJoinRequest error:', error.message);
+    return { ok: false, error: error.message };
+  }
+  return { ok: true };
+}
+
+export async function respondToJoinRequest(
+  user: User,
+  req: RoomJoinRequest,
+  decision: 'accepted' | 'rejected'
+): Promise<{ ok: boolean; error?: string }> {
+  const sb = getSupabaseClient();
+  if (!sb) return { ok: false, error: 'Supabase not configured' };
+  const { error } = await sb
+    .from('room_join_requests')
+    .update({ status: decision })
+    .eq('id', req.id)
+    .eq('host_id', user.id);
+  if (error) {
+    console.warn('[Focuzzz] respondToJoinRequest error:', error.message);
+    return { ok: false, error: error.message };
+  }
+  if (decision === 'accepted') {
+    try {
+      await sb.from('room_members').upsert({ room_id: req.roomId, user_id: req.requesterId });
+    } catch { }
+  }
+  return { ok: true };
+}
+
+export function subscribeRoomJoinRequests(
+  userId: string,
+  callbacks: {
+    onIncomingRequest: () => void;
+    onOutgoingUpdate: (payload: { roomId: string; status: string }) => void;
+  }
+): () => void {
+  const sb = getSupabaseClient();
+  if (!sb || !userId) return () => {};
+
+  const ch = sb
+    .channel(`focuzzz-room-requests:${userId}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'room_join_requests', filter: `host_id=eq.${userId}` },
+      () => callbacks.onIncomingRequest()
+    )
+    .on(
+      'postgres_changes',
+      { event: 'UPDATE', schema: 'public', table: 'room_join_requests', filter: `requester_id=eq.${userId}` },
+      (payload: any) => {
+        const row = payload?.new;
+        if (row?.room_id && row?.status) {
+          callbacks.onOutgoingUpdate({ roomId: String(row.room_id), status: String(row.status) });
+        }
+      }
+    )
+    .subscribe();
+
+  return () => {
+    sb.removeChannel(ch);
+  };
 }
 
 export async function createStudyRoom(user: User, name: string): Promise<StudyRoom | null> {

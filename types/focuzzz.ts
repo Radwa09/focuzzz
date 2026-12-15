@@ -148,6 +148,22 @@ export interface StudyRoom {
   memberCount: number;
   maxMembers: number;
   isPrivate?: boolean;
+  requiresApproval?: boolean;
+  hostId?: string;
+  hostName?: string;
+  hostAvatarUrl?: string | null;
+}
+
+export interface RoomJoinRequest {
+  id: string;
+  roomId: string;
+  roomName?: string;
+  requesterId: string;
+  requesterName?: string;
+  requesterAvatarUrl?: string | null;
+  hostId: string;
+  status: 'pending' | 'accepted' | 'rejected';
+  createdAt: string;
 }
 
 export interface FriendItem {

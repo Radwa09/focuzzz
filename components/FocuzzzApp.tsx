@@ -17,6 +17,7 @@ import {
   loadCommunityCourses,
   loadPathlyTrackAndSkills,
   loadRealFriends,
+  loadRoomJoinRequests,
   loadRoomMessages180d,
   loadStudySessions,
   loadSyncedCourses,
@@ -30,10 +31,13 @@ import {
   publishSyncedCourse,
   recordStudySession,
   resolveInviteRoom,
+  respondToJoinRequest,
   saveCommunityCourses,
   saveTaskItem,
   sendActiveHeartbeat,
+  sendRoomJoinRequest,
   signOutUser,
+  subscribeRoomJoinRequests,
   subscribeToStudyRoom,
   subscribeUserRealtimeSync,
   syncCourseProgress,
@@ -64,6 +68,7 @@ import {
   LiveTrack,
   MoodKey,
   PrivacySettings,
+  RoomJoinRequest,
   RoomMember,
   SessionReceipt,
   StudyRoom,
@@ -98,7 +103,7 @@ export function FocuzzzApp() {
   const [pendingAction, setPendingAction] = useState<null | 'lounge' | 'friends' | 'upload'>(null);
   const [pendingInvite, setPendingInvite] = useState<string | null>(null);
 
-  const [theme, setTheme] = useState<ThemeKey>('lavender');
+  const [theme, setTheme] = useState<ThemeKey>('obsidian');
   const [lang, setLang] = useState<LangKey>('ar');
   const themeHydratedRef = useRef(false);
   const [tab, setTab] = useState<TabKey>('focus');
@@ -141,9 +146,11 @@ export function FocuzzzApp() {
   const [activeSkill, setActiveSkill] = useState<string | null>(null);
   const [miniPlayer, setMiniPlayer] = useState<MiniPlayerLesson | null>(null);
 
-  // Real Study Rooms, Presence Members, Chat (180d) & Friends
+  // Real Study Rooms, Join Requests, Presence Members, Chat (180d) & Friends
   const [rooms, setRooms] = useState<StudyRoom[]>([]);
   const [activeRoom, setActiveRoom] = useState<StudyRoom | null>(null);
+  const [incomingRequests, setIncomingRequests] = useState<RoomJoinRequest[]>([]);
+  const [outgoingRequests, setOutgoingRequests] = useState<RoomJoinRequest[]>([]);
   const [loungeSeg, setLoungeSeg] = useState<'members' | 'prod' | 'chat'>('members');
   const [hideAllRanks, setHideAllRanks] = useState(false);
   const [livePeers, setLivePeers] = useState<RoomPresencePayload[]>([]);
@@ -224,12 +231,13 @@ export function FocuzzzApp() {
     await ensureUserProfileSynced(u);
     sendActiveHeartbeat(u);
 
-    const [profile, sess, userTasks, syncedCourses, userRooms, userFriends, pathlyData] = await Promise.all([
+    const [profile, sess, userTasks, syncedCourses, userRooms, joinReqs, userFriends, pathlyData] = await Promise.all([
       loadUserProfile(u),
       loadStudySessions(u),
       loadTasks(u),
       loadSyncedCourses(u),
       loadUserStudyRooms(u),
+      loadRoomJoinRequests(u),
       loadRealFriends(u),
       loadPathlyTrackAndSkills(u),
     ]);
@@ -255,6 +263,8 @@ export function FocuzzzApp() {
     }
     setCourses(syncedCourses);
     setRooms(userRooms);
+    setIncomingRequests(joinReqs.incoming);
+    setOutgoingRequests(joinReqs.outgoing);
     if (userRooms.length > 0 && !activeRoom) setActiveRoom(userRooms[0]);
     setFriends(userFriends);
     setLiveTrack(pathlyData.track);
@@ -263,7 +273,7 @@ export function FocuzzzApp() {
 
   // 1. Hydrate theme/lang, parse ?invite=..., and subscribe to Supabase Auth
   useEffect(() => {
-    setTheme(loadStore<ThemeKey>('theme', 'lavender'));
+    setTheme(loadStore<ThemeKey>('theme', 'obsidian'));
     setLang(loadStore<LangKey>('lang', 'ar'));
     themeHydratedRef.current = true;
 
@@ -375,6 +385,48 @@ export function FocuzzzApp() {
       },
     });
 
+    const unsubReqs = subscribeRoomJoinRequests(u.id, {
+      onIncomingRequest: () => {
+        loadRoomJoinRequests(u).then((res) => {
+          setIncomingRequests(res.incoming);
+          setOutgoingRequests(res.outgoing);
+          if (res.incoming.length > 0) {
+            const latest = res.incoming[0];
+            showBanner({
+              type: 'friend',
+              text:
+                lang === 'ar'
+                  ? `🔔 ${latest.requesterName || 'طالب'} يطلب الانضمام لغرفة «${latest.roomName}»`
+                  : `🔔 ${latest.requesterName || 'A student'} requested to join “${latest.roomName}”`,
+            });
+          }
+        });
+      },
+      onOutgoingUpdate: ({ roomId, status }) => {
+        loadRoomJoinRequests(u).then((res) => {
+          setIncomingRequests(res.incoming);
+          setOutgoingRequests(res.outgoing);
+        });
+        if (status === 'accepted') {
+          loadUserStudyRooms(u).then((allRooms) => {
+            setRooms(allRooms);
+            const target = allRooms.find((r) => r.id === roomId);
+            if (target) {
+              setActiveRoom(target);
+              setTab('lounge');
+              showBanner({
+                type: 'friend',
+                text:
+                  lang === 'ar'
+                    ? `✨ تمت الموافقة! انضممتِ الآن لغرفة «${target.name}»`
+                    : `✨ Request accepted! You entered “${target.name}”`,
+              });
+            }
+          });
+        }
+      },
+    });
+
     const onVis = () => {
       if (document.visibilityState === 'visible') refreshAll(false);
     };
@@ -385,6 +437,7 @@ export function FocuzzzApp() {
 
     return () => {
       unsub();
+      unsubReqs();
       document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('focus', onWinFocus);
     };
@@ -952,6 +1005,7 @@ export function FocuzzzApp() {
                   activeLesson={resolveActiveLesson()}
                   miniPlayer={miniPlayer}
                   members={roomMembers}
+                  onPickTheme={(t) => setTheme(t)}
                   onOpenThemeSheet={() => setThemeSheetOpen(true)}
                   onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
                   onGoTasks={() => setTab('tasks')}
@@ -1038,7 +1092,11 @@ export function FocuzzzApp() {
                 <LoungeTab
                   lang={lang}
                   isGuest={isGuest}
+                  currentUserId={supaUser?.id || null}
+                  rooms={rooms}
                   activeRoom={activeRoom}
+                  incomingRequests={incomingRequests}
+                  outgoingRequests={outgoingRequests}
                   members={roomMembers}
                   chatMsgs={chatMsgs}
                   friends={friends}
@@ -1050,6 +1108,44 @@ export function FocuzzzApp() {
                   onToggleRanks={() => setHideAllRanks((v) => !v)}
                   onOpenRooms={() => setRoomsModalOpen(true)}
                   onOpenFriends={() => requireAuth('friends', () => setFriendsModalOpen(true))}
+                  onEnterRoom={(rm) => {
+                    setActiveRoom(rm);
+                    showToast(L.joinOk.replace('{r}', rm.name));
+                  }}
+                  onRequestJoinRoom={async (rm) => {
+                    if (!supaUser) return;
+                    const res = await sendRoomJoinRequest(supaUser, rm);
+                    if (res.ok) {
+                      const updated = await loadRoomJoinRequests(supaUser);
+                      setIncomingRequests(updated.incoming);
+                      setOutgoingRequests(updated.outgoing);
+                      showToast(
+                        lang === 'ar'
+                          ? `تم إرسال طلب الانضمام إلى «${rm.name}» ✦`
+                          : `Join request sent to “${rm.name}” ✦`
+                      );
+                    } else {
+                      showToast(res.error || 'Could not send request');
+                    }
+                  }}
+                  onRespondJoinRequest={async (req, decision) => {
+                    if (!supaUser) return;
+                    const res = await respondToJoinRequest(supaUser, req, decision);
+                    if (res.ok) {
+                      const updated = await loadRoomJoinRequests(supaUser);
+                      setIncomingRequests(updated.incoming);
+                      setOutgoingRequests(updated.outgoing);
+                      showToast(
+                        decision === 'accepted'
+                          ? lang === 'ar'
+                            ? `تم قبول ${req.requesterName} في الغرفة ✦`
+                            : `Accepted ${req.requesterName} into the room ✦`
+                          : lang === 'ar'
+                            ? 'تم رفض الطلب'
+                            : 'Request declined'
+                      );
+                    }
+                  }}
                   onWarmMember={(n) => {
                     realtimeRef.current?.broadcastWarmth(userName || L.you, n);
                     showToast(L.warmSent.replace('{n}', n));

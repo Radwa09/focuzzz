@@ -49,6 +49,7 @@ export function FocusTab({
   activeLesson,
   miniPlayer,
   members,
+  onPickTheme,
   onOpenThemeSheet,
   onToggleLang,
   onGoTasks,
@@ -87,6 +88,7 @@ export function FocusTab({
   activeLesson: MiniPlayerLesson | null;
   miniPlayer: MiniPlayerLesson | null;
   members: RoomMember[];
+  onPickTheme: (t: ThemeKey) => void;
   onOpenThemeSheet: () => void;
   onToggleLang: () => void;
   onGoTasks: () => void;
@@ -110,6 +112,7 @@ export function FocusTab({
 
   const isCafe = theme === 'cafe';
   const isLavender = theme === 'lavender';
+  const isObsidian = theme === 'obsidian';
   const isCosmic = theme === 'cosmic' || theme === 'abyss';
   const isCountUp = mode === 'up';
   const isStandardPreset = mode === 'up' || mode === 25 || mode === 50 || mode === 60 || mode === 90;
@@ -176,7 +179,7 @@ export function FocusTab({
           type="button"
           onClick={onRestart}
           aria-label={L.restartBtn}
-          className="card-panel press w-11 h-11 rounded-full grid place-items-center cursor-pointer"
+          className="card-panel press w-11 h-11 rounded-2xl grid place-items-center cursor-pointer"
           style={{ color: 'var(--muted)' }}
         >
           ↺
@@ -185,19 +188,19 @@ export function FocusTab({
           type="button"
           onClick={onToggleRun}
           id="timer-toggle-btn"
-          className="primary-btn h-12 px-7 min-w-[144px] rounded-full font-fun text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+          className="primary-btn h-12 px-7 min-w-[148px] rounded-2xl font-sans text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
         >
           <span>{run ? '⏸' : '▶'}</span>
-          <span>{run ? L.stopBtn : L.startBtn}</span>
+          <span>{run ? L.stopBtn : stopped ? L.resumeBtn : L.startBtn}</span>
         </button>
         <button
           type="button"
           onClick={onToggleLofi}
           aria-label="Audio"
-          className="card-panel press w-11 h-11 rounded-full grid place-items-center cursor-pointer"
+          className="card-panel press w-11 h-11 rounded-2xl grid place-items-center cursor-pointer"
           style={{
-            color: lofi ? 'var(--a2)' : 'var(--muted)',
-            borderColor: lofi ? 'var(--a1)' : 'var(--line)',
+            color: lofi ? 'var(--ink)' : 'var(--muted)',
+            borderColor: lofi ? 'var(--line-strong)' : 'var(--line)',
           }}
         >
           🎧
@@ -206,12 +209,124 @@ export function FocusTab({
     );
   };
 
+  const nowDate = new Date();
+  const dateEyebrow = nowDate
+    .toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+    .toUpperCase();
+  const greetingText =
+    lang === 'ar'
+      ? `مساء الخير، ${myName || L.you}`
+      : `Good evening, ${myName || L.you}`;
+  const greetingSub =
+    lang === 'ar'
+      ? 'مصباح المكتب دافئ والليلة هادئة — ابدأ وقتما تستعد.'
+      : 'The desk lamp is warm and the night is quiet — begin when ready.';
+  const whisperLine = run
+    ? lang === 'ar'
+      ? 'الليلة هادئة ومصباحك مضاء — واصل التركيز.'
+      : 'Quiet focus — the desk lamp glows beside you.'
+    : lang === 'ar'
+      ? 'متوقف مؤقتًا — مصباح المكتب يبقى دافئًا لأجلك.'
+      : 'Paused — the desk lamp stays warm for you.';
+
   return (
     <div>
-      {/* Organized Header: Goal Ring around Avatar + Streak Flame + Theme Studio Pill + AR/EN */}
-      <header className="fo-dim flex items-center justify-between gap-2 pb-3" style={{ borderBottom: '1px solid var(--line)' }}>
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="relative w-10 h-10 shrink-0" title={L.goalRingLbl}>
+      {/* Observatory Header: Date Eyebrow + Brand + 5 Circular Theme Switcher Dots + AR/EN */}
+      <header className="fo-dim flex items-center justify-between gap-2 pb-2.5" style={{ borderBottom: '1px solid var(--line)' }}>
+        <div className="min-w-0">
+          <div className="font-mono-ed text-[9.5px] uppercase tracking-widest" style={{ color: 'var(--muted)' }} dir="ltr">
+            {dateEyebrow} · LATE
+          </div>
+          <div className="flex items-center gap-1.5 mt-0.5">
+            <img
+              src="/logo.png"
+              alt="Focuzzz"
+              width={18}
+              height={18}
+              className="w-[18px] h-[18px] rounded-[5px] shrink-0 object-cover"
+            />
+            <span className="font-ed text-[18px] font-semibold leading-none truncate" dir="ltr">
+              <span style={{ color: 'var(--ink)' }}>Focu</span>
+              <span style={{ color: 'var(--brand-zzz, #7C3AED)' }}>zzz</span>
+            </span>
+            {isAdmin && !isGuest && (
+              <button
+                type="button"
+                onClick={onGoPulse}
+                className="press text-[8.5px] px-1.5 py-0.5 rounded-full font-bold border-0 cursor-pointer"
+                style={{ background: 'var(--a1)', color: 'var(--on-a1)' }}
+              >
+                ADMIN
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {isGuest && (
+            <button
+              type="button"
+              onClick={onSignInNow}
+              className="primary-btn h-7 px-2.5 rounded-full text-[10.5px] font-bold cursor-pointer"
+            >
+              {L.signInNow}
+            </button>
+          )}
+          {/* Circular Theme Switcher Dots (All 4 Dark Themes + Study Violet) */}
+          <div
+            className="card-panel h-8 px-2 rounded-full inline-flex items-center gap-1.5"
+            role="group"
+            aria-label={L.themeStudio}
+          >
+            {THEMES.map((th) => {
+              const active = theme === th.k;
+              return (
+                <button
+                  key={th.k}
+                  type="button"
+                  data-theme-dot={th.k}
+                  onClick={() => (active ? onOpenThemeSheet() : onPickTheme(th.k))}
+                  className="press w-4 h-4 rounded-full border-0 cursor-pointer transition-transform"
+                  style={{
+                    background: th.fill,
+                    boxShadow: active ? `0 0 0 2px var(--bg), 0 0 0 3.5px ${th.sw}` : 'none',
+                    transform: active ? 'scale(1.12)' : 'scale(1)',
+                  }}
+                  title={th.k}
+                  aria-label={`Theme ${th.k}`}
+                />
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            onClick={onToggleLang}
+            className="card-panel press w-8 h-8 rounded-full font-mono-ed text-[11px] font-semibold cursor-pointer grid place-items-center"
+            style={{ color: 'var(--ink)' }}
+            dir="ltr"
+          >
+            {lang === 'ar' ? 'EN' : 'ع'}
+          </button>
+        </div>
+      </header>
+
+      {/* Editorial Serif Greeting + Goal Ring Avatar */}
+      <div className="fo-dim flex items-center justify-between gap-3 mt-3.5">
+        <div className="min-w-0">
+          <h1 className="font-ed text-[25px] font-medium leading-tight m-0 truncate" style={{ color: 'var(--ink)' }}>
+            {greetingText}
+          </h1>
+          <p className="text-[11.5px] mt-1 mb-0 leading-relaxed" style={{ color: 'var(--muted)' }}>
+            {greetingSub}
+          </p>
+        </div>
+        <div className="flex flex-col items-center shrink-0">
+          <button
+            type="button"
+            onClick={onGoPulse}
+            className="relative w-11 h-11 bg-transparent border-0 p-0 cursor-pointer"
+            title={L.goalRingLbl}
+          >
             <svg viewBox="0 0 44 44" className="absolute inset-0 w-full h-full -rotate-90" aria-hidden="true">
               <circle cx="22" cy="22" r="19.5" fill="none" stroke="var(--line)" strokeWidth="2.5" />
               <circle
@@ -227,76 +342,17 @@ export function FocusTab({
               />
             </svg>
             <span className="absolute inset-[4px] rounded-full overflow-hidden block">
-              <UserAvatar photoUrl={myPhotoUrl} name={myName} avatarIdx={myAvatarIdx} size={32} mood="focus" />
+              <UserAvatar photoUrl={myPhotoUrl} name={myName} avatarIdx={myAvatarIdx} size={36} mood="focus" />
             </span>
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <img
-                src="/logo.png"
-                alt="Focuzzz"
-                width={18}
-                height={18}
-                className="w-[18px] h-[18px] rounded-[5px] shrink-0 object-cover"
-              />
-              <span className="font-fun text-[15px] font-bold leading-none truncate" dir="ltr">
-                <span style={{ color: 'var(--ink)' }}>Focu</span>
-                <span style={{ color: 'var(--brand-zzz, #6D28D9)' }}>zzz</span>
-              </span>
-              {isAdmin && !isGuest ? (
-                <button
-                  type="button"
-                  onClick={onGoPulse}
-                  className="press text-[9px] px-1.5 py-0.5 rounded-full font-bold border-0 cursor-pointer"
-                  style={{ background: 'var(--a1)', color: 'var(--on-a1)' }}
-                >
-                  ADMIN
-                </button>
-              ) : (
-                <span className="text-[9px] px-1.5 py-0.5 rounded-full font-semibold" style={{ background: 'var(--surface-2)', color: 'var(--muted)' }}>
-                  {isGuest ? L.guestBadge : L.signedInBadge}
-                </span>
-              )}
-            </div>
-            <span
-              className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded-full font-mono-ed text-[10px] font-bold"
-              style={{ background: 'var(--soft)', color: 'var(--a2)' }}
-            >
-              🔥 {streakDays}
-            </span>
-          </div>
-        </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          {isGuest && (
-            <button
-              type="button"
-              onClick={onSignInNow}
-              className="primary-btn h-8 px-2.5 rounded-full text-[11px] font-bold cursor-pointer"
-            >
-              {L.signInNow}
-            </button>
-          )}
-          <button
-            type="button"
-            id="theme-pill-btn"
-            onClick={onOpenThemeSheet}
-            className="card-panel press h-8 px-2.5 rounded-full inline-flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer"
-            style={{ color: 'var(--ink)' }}
-          >
-            <span className="w-3.5 h-3.5 rounded-full block" style={{ background: curThemeObj.fill }} />
-            <span>{L.themeBtn}</span>
           </button>
-          <button
-            type="button"
-            onClick={onToggleLang}
-            className="card-panel press h-8 px-2.5 rounded-full font-mono-ed text-[11px] font-semibold cursor-pointer"
-            style={{ color: 'var(--ink)' }}
-            dir="ltr"
+          <span
+            className="inline-flex items-center gap-0.5 mt-1 px-1.5 py-0.5 rounded-full font-sans tabular-nums text-[9.5px] font-bold"
+            style={{ background: 'var(--soft)', color: 'var(--a2)' }}
           >
-            {lang === 'ar' ? 'EN' : 'ع'}
-          </button>
+            🔥 {streakDays}
+          </span>
         </div>
-      </header>
+      </div>
 
       {/* Active Task Banner OR Select Task Pill */}
       {hasActiveFocus ? (
@@ -615,13 +671,20 @@ export function FocusTab({
                   id="timer-clock"
                   dir="ltr"
                   role="timer"
-                  className="font-sans tabular-nums text-[50px] font-medium leading-none mt-1.5"
-                  style={{ color: 'var(--ink)' }}
+                  className={
+                    isObsidian
+                      ? 'tabular text-[56px] font-normal leading-none mt-1.5'
+                      : 'font-sans tabular-nums text-[50px] font-medium leading-none mt-1.5'
+                  }
+                  style={{
+                    color: 'var(--ink)',
+                    fontFamily: isObsidian ? 'var(--clock-font)' : undefined,
+                  }}
                 >
                   {fmtMMSS(clockSec)}
                 </div>
-                <span className="font-mono-ed text-[10.5px] font-medium mt-2" style={{ color: 'var(--muted)' }}>
-                  {isCountUp ? `${L.countUp} ∞` : `${mode}m`}
+                <span className="font-mono-ed text-[10.5px] font-medium mt-2 truncate max-w-[180px]" style={{ color: 'var(--muted)' }}>
+                  {hasActiveFocus ? `• ${activeTitle}` : isCountUp ? `${L.countUp} ∞` : `${mode}m`}
                 </span>
               </div>
             </div>
@@ -630,8 +693,8 @@ export function FocusTab({
         </div>
       )}
 
-      {/* Ambient Mood Pills — Clean Balanced 2x2 Grid */}
-      <div className="fo-dim grid grid-cols-2 gap-2 mt-4">
+      {/* Ambient Mood Pills — Clean Compact Row / 2x2 Grid + Poetic Whisper Line */}
+      <div className="fo-dim grid grid-cols-4 gap-1.5 mt-4">
         {MOODS.map((m) => {
           const on = m.k === mood;
           return (
@@ -639,17 +702,17 @@ export function FocusTab({
               key={m.k}
               type="button"
               onClick={() => onSelectMood(m.k)}
-              className="press h-9 px-3 rounded-xl text-[11.5px] font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+              className="press h-8 px-2 rounded-xl text-[10.5px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               style={{
                 background: on ? 'var(--surface-2)' : 'var(--surface)',
                 border: `1px solid ${on ? 'var(--line-strong)' : 'var(--line)'}`,
                 color: on ? 'var(--ink)' : 'var(--muted)',
               }}
             >
-              <span className="w-2 h-2 rounded-full shrink-0" style={{ background: m.col }} />
-              <span className="truncate">{m[lang]}</span>
+              <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: m.col }} />
+              <span className="truncate">{m[lang].split(' ').slice(-1)[0]}</span>
               {on && lofi && (
-                <span className="inline-flex items-end gap-[1.5px] h-2.5 shrink-0">
+                <span className="inline-flex items-end gap-[1.5px] h-2 shrink-0">
                   <span className="w-[1.5px] h-full bg-current origin-bottom" style={{ animation: 'eqWave .7s ease-in-out infinite alternate' }} />
                   <span className="w-[1.5px] h-full bg-current origin-bottom" style={{ animation: 'eqWave .9s -.3s ease-in-out infinite alternate' }} />
                 </span>
@@ -658,6 +721,10 @@ export function FocusTab({
           );
         })}
       </div>
+
+      <p className="fo-dim font-ed italic text-center text-[13px] mt-3 mb-0" style={{ color: 'var(--muted)' }}>
+        {whisperLine}
+      </p>
 
       {/* Live Room Strip (Real room & live member count) */}
       <div className="fo-dim card-panel mt-4 px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-2">

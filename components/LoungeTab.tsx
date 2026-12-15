@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { TXT } from '@/data/i18n';
-import { ChatMessage, FriendItem, LangKey, PrivacySettings, RoomMember, StudyRoom } from '@/types/focuzzz';
+import { ChatMessage, FriendItem, LangKey, PrivacySettings, RoomJoinRequest, RoomMember, StudyRoom } from '@/types/focuzzz';
 import { StandaloneCatMascot, UserAvatar } from './MascotAndAvatars';
 
 function fmtHMS(sec: number) {
@@ -16,7 +16,11 @@ function fmtHMS(sec: number) {
 export function LoungeTab({
   lang,
   isGuest,
+  currentUserId,
+  rooms,
   activeRoom,
+  incomingRequests,
+  outgoingRequests,
   members,
   chatMsgs,
   friends,
@@ -28,13 +32,20 @@ export function LoungeTab({
   onToggleRanks,
   onOpenRooms,
   onOpenFriends,
+  onEnterRoom,
+  onRequestJoinRoom,
+  onRespondJoinRequest,
   onWarmMember,
   onSendChat,
   onJoinFriendRoom,
 }: {
   lang: LangKey;
   isGuest: boolean;
+  currentUserId: string | null;
+  rooms: StudyRoom[];
   activeRoom: StudyRoom | null;
+  incomingRequests: RoomJoinRequest[];
+  outgoingRequests: RoomJoinRequest[];
   members: RoomMember[];
   chatMsgs: ChatMessage[];
   friends: FriendItem[];
@@ -46,14 +57,147 @@ export function LoungeTab({
   onToggleRanks: () => void;
   onOpenRooms: () => void;
   onOpenFriends: () => void;
+  onEnterRoom: (room: StudyRoom) => void;
+  onRequestJoinRoom: (room: StudyRoom) => void;
+  onRespondJoinRequest: (req: RoomJoinRequest, decision: 'accepted' | 'rejected') => void;
   onWarmMember: (name: string) => void;
   onSendChat: (text: string) => void;
   onJoinFriendRoom: (roomId: string, roomName: string) => void;
 }) {
   const L = TXT[lang];
   const [chatInput, setChatInput] = useState('');
+  const [showDirectory, setShowDirectory] = useState(false);
   const sorted = [...members].sort((a, b) => b.sec - a.sec);
   const activeCount = members.filter((m) => m.active).length;
+
+  const renderDirectoryList = () => (
+    <div className="mt-4 flex flex-col gap-2.5">
+      <div className="flex items-center justify-between">
+        <span className="font-mono-ed text-[10.5px] uppercase font-semibold" style={{ color: 'var(--muted)' }}>
+          {lang === 'ar' ? 'الغرف المتاحة الآن' : 'Available Study Rooms'}
+        </span>
+        <button
+          type="button"
+          onClick={onOpenRooms}
+          className="text-[11px] font-semibold bg-transparent border-0 cursor-pointer"
+          style={{ color: 'var(--a2)' }}
+        >
+          {L.createRoomBtn}
+        </button>
+      </div>
+      {rooms.length === 0 ? (
+        <div className="card-panel p-5 rounded-3xl text-center">
+          <StandaloneCatMascot mode="sleep" compact />
+          <h2 className="font-ed text-lg font-bold mt-2 mb-0">{L.emptyRoomsTitle}</h2>
+          <p className="text-xs mt-1 mb-0" style={{ color: 'var(--muted)' }}>
+            {L.emptyRoomsSub}
+          </p>
+          <button
+            type="button"
+            onClick={onOpenRooms}
+            className="primary-btn mt-4 h-9 px-4 rounded-full text-xs font-bold cursor-pointer"
+          >
+            {L.createRoomBtn}
+          </button>
+        </div>
+      ) : (
+        rooms.map((rm) => {
+          const isJoined = activeRoom?.id === rm.id;
+          const isHost = Boolean(currentUserId && rm.hostId === currentUserId);
+          const req = outgoingRequests.find((r) => r.roomId === rm.id);
+          const needsApproval = Boolean(rm.requiresApproval) && !isHost && req?.status !== 'accepted';
+          const statusLabel = isJoined
+            ? lang === 'ar'
+              ? 'منضم ✓'
+              : 'Joined'
+            : needsApproval
+              ? lang === 'ar'
+                ? 'يتطلب موافقة'
+                : 'Approval Required'
+              : lang === 'ar'
+                ? 'مفتوحة'
+                : 'Open';
+
+          return (
+            <div
+              key={rm.id}
+              className="card-panel p-3.5 rounded-2xl flex items-center justify-between gap-2.5"
+              style={{ borderColor: isJoined ? 'var(--line-strong)' : 'var(--line)' }}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-full overflow-hidden shrink-0" style={{ border: '1px solid var(--line-strong)' }}>
+                  <UserAvatar
+                    photoUrl={rm.hostAvatarUrl}
+                    name={rm.hostName || rm.name}
+                    avatarIdx={0}
+                    size={36}
+                    mood="focus"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[13px] font-bold truncate">{rm.name}</span>
+                    <span
+                      className="text-[9.5px] px-1.5 py-0.5 rounded-full font-semibold shrink-0"
+                      style={{
+                        background: needsApproval ? 'var(--surface-2)' : 'var(--soft)',
+                        color: needsApproval ? 'var(--muted)' : 'var(--ink)',
+                      }}
+                    >
+                      {statusLabel}
+                    </span>
+                  </div>
+                  <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--muted)' }}>
+                    {rm.hostName ? `${rm.hostName} · ` : ''}
+                    {rm.memberCount} {lang === 'ar' ? 'على مكاتبهم' : 'at their desks'}
+                  </div>
+                </div>
+              </div>
+
+              {isJoined ? (
+                <button
+                  type="button"
+                  onClick={() => setShowDirectory(false)}
+                  className="card-panel press h-8 px-3 rounded-xl text-[11px] font-bold shrink-0 cursor-pointer"
+                  style={{ color: 'var(--ink)', borderColor: 'var(--line-strong)' }}
+                >
+                  {lang === 'ar' ? 'فتح' : 'Open'}
+                </button>
+              ) : needsApproval ? (
+                req?.status === 'pending' ? (
+                  <span
+                    className="h-8 px-2.5 rounded-xl text-[10.5px] font-semibold inline-flex items-center shrink-0"
+                    style={{ background: 'var(--surface-2)', color: 'var(--muted)' }}
+                  >
+                    {lang === 'ar' ? 'قيد الانتظار…' : 'Pending…'}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onRequestJoinRoom(rm)}
+                    className="primary-btn h-8 px-3 rounded-xl text-[11px] font-bold shrink-0 cursor-pointer"
+                  >
+                    {lang === 'ar' ? 'طلب انضمام' : 'Request to Join'}
+                  </button>
+                )
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onEnterRoom(rm);
+                    setShowDirectory(false);
+                  }}
+                  className="primary-btn h-8 px-3 rounded-xl text-[11px] font-bold shrink-0 cursor-pointer"
+                >
+                  {lang === 'ar' ? 'دخول' : 'Join'}
+                </button>
+              )}
+            </div>
+          );
+        })
+      )}
+    </div>
+  );
 
   const handleChatSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,16 +233,79 @@ export function LoungeTab({
               </button>
               <button
                 type="button"
-                onClick={onOpenRooms}
-                className="card-panel press h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer"
-                style={{ color: 'var(--ink)' }}
+                onClick={() => setShowDirectory((v) => !v)}
+                className="card-panel press h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1"
+                style={{
+                  color: showDirectory ? 'var(--on-a1)' : 'var(--ink)',
+                  background: showDirectory ? 'var(--a1)' : 'var(--surface)',
+                }}
               >
-                {L.allRooms}
+                <span>{showDirectory ? (lang === 'ar' ? 'غرفتي' : 'My Room') : L.allRooms}</span>
+                {incomingRequests.length > 0 && (
+                  <span
+                    className="w-4 h-4 rounded-full text-[9.5px] font-bold grid place-items-center"
+                    style={{ background: '#7C3AED', color: '#FFFFFF' }}
+                  >
+                    {incomingRequests.length}
+                  </span>
+                )}
               </button>
             </>
           )}
         </div>
       </div>
+
+      {/* Host Incoming Join Requests Approval Banner */}
+      {!isGuest && incomingRequests.length > 0 && (
+        <div
+          className="card-panel anim-up mt-3 p-3.5 rounded-2xl flex flex-col gap-2.5"
+          style={{ borderColor: 'var(--line-strong)', boxShadow: '0 0 24px var(--halo)' }}
+        >
+          <div className="flex items-center justify-between">
+            <span className="font-mono-ed text-[10.5px] font-bold uppercase" style={{ color: 'var(--a2)' }}>
+              🔔 {lang === 'ar' ? 'طلبات انضمام بانتظار موافقتك' : 'Pending Join Requests'} ({incomingRequests.length})
+            </span>
+          </div>
+          {incomingRequests.map((req) => (
+            <div key={req.id} className="flex items-center justify-between gap-2 pt-2" style={{ borderTop: '1px solid var(--line)' }}>
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-full overflow-hidden shrink-0">
+                  <UserAvatar
+                    photoUrl={req.requesterAvatarUrl}
+                    name={req.requesterName || 'Student'}
+                    avatarIdx={0}
+                    size={32}
+                    mood="focus"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold truncate">{req.requesterName}</div>
+                  <div className="text-[10.5px] truncate" style={{ color: 'var(--muted)' }}>
+                    {req.roomName}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onRespondJoinRequest(req, 'accepted')}
+                  className="primary-btn h-7 px-2.5 rounded-lg text-[10.5px] font-bold cursor-pointer"
+                >
+                  {lang === 'ar' ? 'قبول' : 'Accept'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onRespondJoinRequest(req, 'rejected')}
+                  className="card-panel press h-7 px-2.5 rounded-lg text-[10.5px] font-semibold cursor-pointer"
+                  style={{ color: 'var(--muted)' }}
+                >
+                  {lang === 'ar' ? 'رفض' : 'Decline'}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {isGuest ? (
         <div
@@ -119,21 +326,8 @@ export function LoungeTab({
             {L.signInNowBtn}
           </button>
         </div>
-      ) : !activeRoom ? (
-        <div className="card-panel p-6 rounded-3xl text-center mt-5">
-          <StandaloneCatMascot mode="sleep" compact />
-          <h1 className="font-ed text-xl font-bold mt-2 mb-0">{L.emptyRoomsTitle}</h1>
-          <p className="text-xs mt-1.5 mb-0" style={{ color: 'var(--muted)' }}>
-            {L.emptyRoomsSub}
-          </p>
-          <button
-            type="button"
-            onClick={onOpenRooms}
-            className="primary-btn mt-4 h-10 px-5 rounded-full text-xs font-bold cursor-pointer"
-          >
-            {L.allRooms} / {L.createRoomBtn}
-          </button>
-        </div>
+      ) : !activeRoom || showDirectory ? (
+        renderDirectoryList()
       ) : (
         <>
           <div className="flex items-center justify-between gap-2 mt-3">
