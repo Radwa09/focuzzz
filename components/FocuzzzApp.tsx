@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { User } from '@supabase/supabase-js';
 import { ALL_LESSONS, extractYouTubeId } from '@/data/courses';
 import { TXT } from '@/data/i18n';
@@ -103,23 +103,27 @@ export function FocuzzzApp() {
   const [pendingAction, setPendingAction] = useState<null | 'lounge' | 'friends' | 'upload'>(null);
   const [pendingInvite, setPendingInvite] = useState<string | null>(null);
 
-  const [theme, setTheme] = useState<ThemeKey>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = loadStore<ThemeKey>('theme', 'obsidian');
-      if (saved === 'obsidian' || saved === 'cosmic' || saved === 'cafe' || saved === 'abyss' || saved === 'lavender') {
-        return saved;
-      }
-    }
-    return 'obsidian';
-  });
-  const [lang, setLang] = useState<LangKey>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = loadStore<LangKey>('lang', 'ar');
-      if (saved === 'ar' || saved === 'en') return saved;
-    }
-    return 'ar';
-  });
+  // Match SSR default ('obsidian') to prevent hydration mismatch; useLayoutEffect syncs from <head> dataset.theme before paint
+  const [theme, setTheme] = useState<ThemeKey>('obsidian');
+  const [lang, setLang] = useState<LangKey>('ar');
   const themeHydratedRef = useRef(false);
+
+  const applyThemeImmediate = (next: ThemeKey) => {
+    const bgMap: Record<ThemeKey, string> = {
+      obsidian: '#0A0A0B',
+      cosmic: '#0B0914',
+      cafe: '#161224',
+      abyss: '#091124',
+      lavender: '#F3EEFF',
+    };
+    setTheme(next);
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.theme = next;
+      document.documentElement.style.backgroundColor = bgMap[next] || '#0A0A0B';
+      if (document.body) document.body.style.backgroundColor = bgMap[next] || '#0A0A0B';
+    }
+    saveStore('theme', next);
+  };
   const [tab, setTab] = useState<TabKey>('focus');
 
   // Timer state (timestamp-backed for sleep/background accuracy)
@@ -285,9 +289,29 @@ export function FocuzzzApp() {
     setLiveSkills(pathlyData.skills);
   };
 
-  // 1. Mark hydrated, parse ?invite=..., and subscribe to Supabase Auth
-  useEffect(() => {
+  // Synchronously adopt <head> script's authoritative data-theme BEFORE browser paint (zero flash, zero SSR mismatch)
+  useLayoutEffect(() => {
+    const domTheme = document.documentElement.dataset.theme as ThemeKey | undefined;
+    if (
+      domTheme === 'obsidian' ||
+      domTheme === 'cosmic' ||
+      domTheme === 'cafe' ||
+      domTheme === 'abyss' ||
+      domTheme === 'lavender'
+    ) {
+      setTheme(domTheme);
+    }
+    const savedLang = loadStore<LangKey>('lang', 'ar');
+    if (savedLang === 'ar' || savedLang === 'en') {
+      setLang(savedLang);
+      document.documentElement.lang = savedLang;
+      document.documentElement.dir = savedLang === 'ar' ? 'rtl' : 'ltr';
+    }
     themeHydratedRef.current = true;
+  }, []);
+
+  // 1. Parse ?invite=... and subscribe to Supabase Auth
+  useEffect(() => {
 
     if (typeof window !== 'undefined') {
       const code = extractInviteCode(window.location.search);
@@ -335,24 +359,13 @@ export function FocuzzzApp() {
     }
   }, [supaUser, pendingInvite, lang]);
 
-  // 3. Sync HTML attributes for theme & RTL/LTR instantaneously (0ms, no flash)
+  // 3. Sync RTL/LTR when user toggles language (never overwrite theme on mount)
   useEffect(() => {
-    const bgMap: Record<ThemeKey, string> = {
-      obsidian: '#0A0A0B',
-      cosmic: '#0B0914',
-      cafe: '#161224',
-      abyss: '#091124',
-      lavender: '#F3EEFF',
-    };
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.style.backgroundColor = bgMap[theme] || '#0A0A0B';
+    if (!themeHydratedRef.current) return;
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
-    if (themeHydratedRef.current) {
-      saveStore('theme', theme);
-      saveStore('lang', lang);
-    }
-  }, [theme, lang]);
+    saveStore('lang', lang);
+  }, [lang]);
 
   // Active Heartbeat every 2 minutes + whenever starting a focus session
   useEffect(() => {
@@ -1034,7 +1047,7 @@ export function FocuzzzApp() {
                   activeLesson={resolveActiveLesson()}
                   miniPlayer={miniPlayer}
                   members={roomMembers}
-                  onPickTheme={(t) => setTheme(t)}
+                  onPickTheme={applyThemeImmediate}
                   onOpenThemeSheet={() => setThemeSheetOpen(true)}
                   onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
                   onGoTasks={() => setTab('tasks')}
@@ -1392,7 +1405,7 @@ export function FocuzzzApp() {
           }}
           onShareReceipt={handleShareReceipt}
           onPickTheme={(t) => {
-            setTheme(t);
+            applyThemeImmediate(t);
             setThemeSheetOpen(false);
           }}
           onPublishCourse={(c) => {
