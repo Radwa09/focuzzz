@@ -133,28 +133,40 @@ export function ImmersiveFocusOverlay({
       id="immersive-focus-overlay"
       className="absolute inset-0 z-40 flex flex-col items-center justify-between px-6 pt-safe pb-safe select-none overflow-hidden"
       style={{
-        background: isLavender ? '#F3EEFF' : '#111113',
+        background: isLavender ? '#F3EEFF' : 'var(--bg, #09090B)',
         color: inkCol,
       }}
     >
-      {/* Full-Bleed Scenic Lavender Mountain Cabin Background */}
-      <img
-        src="/timer-bg.png"
-        alt=""
-        aria-hidden="true"
-        className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center"
-        style={{ opacity: isLavender ? 0.92 : 0.58 }}
-      />
-      {/* Smooth Top & Bottom Theme Vignette Overlay */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
-        style={{
-          background: isLavender
-            ? 'linear-gradient(180deg, rgba(243,238,255,0.86) 0%, rgba(243,238,255,0.28) 38%, rgba(243,238,255,0.42) 72%, rgba(243,238,255,0.92) 100%)'
-            : 'linear-gradient(180deg, rgba(17,17,19,0.82) 0%, rgba(17,17,19,0.38) 38%, rgba(17,17,19,0.52) 72%, rgba(17,17,19,0.92) 100%)',
-        }}
-      />
+      {/* Full-Bleed Scenic Lavender Mountain Cabin Background — STRICTLY on Study Violet (Lavender) ONLY */}
+      {isLavender ? (
+        <>
+          <img
+            src="/timer-bg.png"
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center"
+            style={{ opacity: 0.92 }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(243,238,255,0.86) 0%, rgba(243,238,255,0.28) 38%, rgba(243,238,255,0.42) 72%, rgba(243,238,255,0.92) 100%)',
+            }}
+          />
+        </>
+      ) : (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[340px] h-[340px] rounded-full"
+          style={{
+            background: 'radial-gradient(circle, var(--halo) 0%, transparent 70%)',
+            filter: 'blur(34px)',
+            animation: 'pulseBreath 6.5s ease-in-out infinite',
+          }}
+        />
+      )}
 
       {/* Top Minimal Status Strip (No Navigation, No Settings) */}
       <div className="relative z-10 w-full flex items-center justify-between gap-2 pt-2">

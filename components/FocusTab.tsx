@@ -495,43 +495,54 @@ export function FocusTab({
           </div>
         </section>
       ) : (
-        <div className="relative -mx-4 px-4 pt-3 pb-5 mt-2 text-center overflow-hidden">
-          {/* Scenic Lavender Mountain Cabin Ambient Full-Bleed Background */}
-          <img
-            src="/timer-bg.png"
-            alt=""
-            aria-hidden="true"
-            className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center"
-            style={{ opacity: isLavender ? 0.9 : 0.62 }}
-          />
-          {/* Smooth Top & Bottom Vignette Overlay blending seamlessly into active theme */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0"
-            style={{
-              background: isLavender
-                ? 'linear-gradient(180deg, #F3EEFF 0%, rgba(243,238,255,0.18) 22%, rgba(243,238,255,0.26) 76%, #F3EEFF 100%)'
-                : 'linear-gradient(180deg, var(--bg) 0%, rgba(17,17,19,0.34) 22%, rgba(17,17,19,0.48) 76%, var(--bg) 100%)',
-            }}
-          />
+        <div
+          className={
+            isLavender
+              ? 'relative -mx-4 px-4 pt-3 pb-5 mt-2 text-center overflow-hidden'
+              : 'mt-2 text-center'
+          }
+        >
+          {/* Scenic Lavender Mountain Cabin Background — STRICTLY on Study Violet (Lavender) theme ONLY */}
+          {isLavender && (
+            <>
+              <img
+                src="/timer-bg.png"
+                alt=""
+                aria-hidden="true"
+                className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center"
+                style={{ opacity: 0.9 }}
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0"
+                style={{
+                  background:
+                    'linear-gradient(180deg, #F3EEFF 0%, rgba(243,238,255,0.18) 22%, rgba(243,238,255,0.26) 76%, #F3EEFF 100%)',
+                }}
+              />
+            </>
+          )}
 
           <div className="relative z-10">
             <div className="mb-1">
               <StandaloneCatMascot mode={run ? 'study' : 'sleep'} compact />
             </div>
-            {/* Frosted Glass Timer Dial */}
+            {/* Frosted Glass Dial on Study Violet; Original Clean Minimal Dial on the 4 Dark Themes */}
             <div
-              className={`relative w-[256px] h-[256px] mx-auto rounded-full backdrop-blur-md ${
-                isLavender ? 'bg-white/65' : 'bg-[#111113]/70'
-              }`}
-              style={{
-                border: isLavender
-                  ? '1px solid rgba(109, 40, 217, 0.28)'
-                  : '1px solid rgba(244, 162, 97, 0.24)',
-                boxShadow: isLavender
-                  ? '0 14px 40px rgba(109, 40, 217, 0.16), inset 0 1px 0 rgba(255,255,255,0.75)'
-                  : '0 18px 46px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(245,240,230,0.08)',
-              }}
+              className={
+                isLavender
+                  ? 'relative w-[256px] h-[256px] mx-auto rounded-full backdrop-blur-md bg-white/65'
+                  : 'relative w-[256px] h-[256px] mx-auto'
+              }
+              style={
+                isLavender
+                  ? {
+                      border: '1px solid rgba(109, 40, 217, 0.28)',
+                      boxShadow:
+                        '0 14px 40px rgba(109, 40, 217, 0.16), inset 0 1px 0 rgba(255,255,255,0.75)',
+                    }
+                  : undefined
+              }
             >
               {isCosmic && (
                 <div

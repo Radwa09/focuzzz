@@ -27,23 +27,23 @@
 }
 
 [data-theme='obsidian'] {
-  --bg: #111113;
-  --bg2: #19181c;
-  --surface: #18181b;
-  --surface-2: #222126;
-  --line: rgba(245, 240, 230, 0.1);
-  --line-strong: rgba(224, 109, 83, 0.38);
-  --ink: #f5f0e6;
-  --muted: #9e968c;
-  --a1: #e06d53;
-  --a2: #f4a261;
-  --on-a1: #111113;
-  --soft: rgba(224, 109, 83, 0.16);
-  --halo: rgba(224, 109, 83, 0.28);
-  --lamp: #f4a261;
-  --lamp-rgb: 244, 162, 97;
-  --outer: #09090b;
-  --btn-shadow: 0 10px 28px rgba(224, 109, 83, 0.3);
+  --bg: #09090b;
+  --bg2: #121216;
+  --surface: #121216;
+  --surface-2: #1c1c22;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.25);
+  --ink: #fafafa;
+  --muted: #8e8e98;
+  --a1: #fafafa;
+  --a2: #d4d4d8;
+  --on-a1: #09090b;
+  --soft: rgba(255, 255, 255, 0.1);
+  --halo: rgba(255, 255, 255, 0.12);
+  --lamp: #f5e6c8;
+  --lamp-rgb: 245, 230, 200;
+  --outer: #040406;
+  --btn-shadow: none;
   --brand-zzz: #7c3aed;
   --clock-font: 'Inter', 'Cairo', 'IBM Plex Sans Arabic', sans-serif;
 }
