@@ -26,7 +26,7 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
-  themeColor: '#0A0A0B',
+  themeColor: '#0B0B0D',
 };
 
 const THEME_INIT_SCRIPT = `(function(){try{var raw=localStorage.getItem('fz_pwa_theme');var t=raw?JSON.parse(raw):'obsidian';if(t==='obsidian'||t==='cosmic'||t==='cafe'||t==='abyss'||t==='lavender'){document.documentElement.dataset.theme=t;}else{document.documentElement.dataset.theme='obsidian';}}catch(e){document.documentElement.dataset.theme='obsidian';}})();`;

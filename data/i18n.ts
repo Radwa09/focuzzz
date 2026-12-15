@@ -8,9 +8,9 @@ export const THEMES: Array<{
 }> = [
   {
     k: 'obsidian',
-    bg: '#09090B',
-    sw: '#FAFAFA',
-    fill: 'radial-gradient(circle at 35% 30%, #FFFFFF, #3F3F46 78%)',
+    bg: '#0B0B0D',
+    sw: '#E06D53',
+    fill: 'radial-gradient(circle at 32% 28%, #F4A261, #E06D53 58%, #111113 100%)',
   },
   {
     k: 'cosmic',
@@ -284,7 +284,7 @@ export const TXT: Record<LangKey, Record<string, any>> = {
     note2: 'غرف الدعوة الخاصة حتى 50 عضوًا',
     th: ['أوبسيديان', 'مدار كوني', 'مقهى الليل', 'هاوية الليل', 'لافندر الدراسة'],
     thDesc: [
-      'أسود نقي وبساطة فائقة',
+      'أسود فحمي مع توهج دافئ',
       'سديم بنفسجي ونجوم لامعة',
       'نافذة دافئة مع القطة موشي',
       'أزرق بحري عميق وهادئ',
@@ -530,7 +530,7 @@ export const TXT: Record<LangKey, Record<string, any>> = {
     note2: 'Private invite rooms hold up to 50 members',
     th: ['Obsidian', 'Cosmic Orbit', 'Midnight Café', 'Midnight Abyss', 'Study Violet'],
     thDesc: [
-      'Pure pitch-black minimalism',
+      'Matte charcoal & terracotta glow',
       'Deep violet nebula & glowing ring',
       'Cozy window with Mochi the cat',
       'Deep ocean navy & sky cyan',
