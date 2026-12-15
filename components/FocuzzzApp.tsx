@@ -103,9 +103,10 @@ export function FocuzzzApp() {
   const [pendingAction, setPendingAction] = useState<null | 'lounge' | 'friends' | 'upload'>(null);
   const [pendingInvite, setPendingInvite] = useState<string | null>(null);
 
-  // Match SSR default ('obsidian') to prevent hydration mismatch; useLayoutEffect syncs from <head> dataset.theme before paint
+  // Match SSR default ('obsidian' / 'en'); clientHydrated gates first UI paint until <head> theme+lang are adopted in useLayoutEffect
+  const [clientReady, setClientReady] = useState(false);
   const [theme, setTheme] = useState<ThemeKey>('obsidian');
-  const [lang, setLang] = useState<LangKey>('ar');
+  const [lang, setLang] = useState<LangKey>('en');
   const themeHydratedRef = useRef(false);
 
   const applyThemeImmediate = (next: ThemeKey) => {
@@ -289,7 +290,7 @@ export function FocuzzzApp() {
     setLiveSkills(pathlyData.skills);
   };
 
-  // Synchronously adopt <head> script's authoritative data-theme BEFORE browser paint (zero flash, zero SSR mismatch)
+  // Synchronously adopt <head> script's authoritative theme + lang BEFORE browser paint (zero RTL->LTR or orb flash)
   useLayoutEffect(() => {
     const domTheme = document.documentElement.dataset.theme as ThemeKey | undefined;
     if (
@@ -301,13 +302,14 @@ export function FocuzzzApp() {
     ) {
       setTheme(domTheme);
     }
-    const savedLang = loadStore<LangKey>('lang', 'ar');
-    if (savedLang === 'ar' || savedLang === 'en') {
-      setLang(savedLang);
-      document.documentElement.lang = savedLang;
-      document.documentElement.dir = savedLang === 'ar' ? 'rtl' : 'ltr';
-    }
+    const domLang = document.documentElement.lang as LangKey | undefined;
+    const resolvedLang: LangKey =
+      domLang === 'ar' || domLang === 'en' ? domLang : loadStore<LangKey>('lang', 'en');
+    setLang(resolvedLang);
+    document.documentElement.lang = resolvedLang;
+    document.documentElement.dir = resolvedLang === 'ar' ? 'rtl' : 'ltr';
     themeHydratedRef.current = true;
+    setClientReady(true);
   }, []);
 
   // 1. Parse ?invite=... and subscribe to Supabase Auth
@@ -965,6 +967,14 @@ export function FocuzzzApp() {
   ];
 
   const myFriendCode = supaUser ? `@${userName || supaUser.email?.split('@')[0] || supaUser.id.slice(0, 8)}` : '—';
+
+  if (!clientReady) {
+    return (
+      <div className="pwa-stage">
+        <div className="pwa-shell flex flex-col" />
+      </div>
+    );
+  }
 
   return (
     <div className="pwa-stage">

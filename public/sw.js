@@ -1,4 +1,4 @@
-const CACHE_NAME = 'focuzzz-pwa-v6';
+const CACHE_NAME = 'focuzzz-pwa-v7';
 const PRECACHE_URLS = ['/', '/manifest.json', '/logo.png', '/timer-bg.png', '/favicon.ico', '/icon.svg', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
