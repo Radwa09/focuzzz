@@ -1165,6 +1165,7 @@ export function FocuzzzApp() {
             {run && (
               <ImmersiveFocusOverlay
                 lang={lang}
+                theme={theme}
                 mode={mode}
                 elapsed={elapsed}
                 rem={rem}

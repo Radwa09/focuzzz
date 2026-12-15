@@ -109,6 +109,7 @@ export function FocusTab({
   const parsedCustom = useMemo(() => parseSmartDuration(customInput), [customInput]);
 
   const isCafe = theme === 'cafe';
+  const isLavender = theme === 'lavender';
   const isCosmic = theme === 'cosmic' || theme === 'abyss';
   const isCountUp = mode === 'up';
   const isStandardPreset = mode === 'up' || mode === 25 || mode === 50 || mode === 60 || mode === 90;
@@ -494,92 +495,127 @@ export function FocusTab({
           </div>
         </section>
       ) : (
-        <div className="mt-2 text-center">
-          <div className="mb-0.5">
-            <StandaloneCatMascot mode={run ? 'study' : 'sleep'} compact />
-          </div>
-          <div className="relative w-[256px] h-[256px] mx-auto">
-            {isCosmic && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute -inset-6 rounded-full"
-                style={{
-                  background: 'conic-gradient(from 0deg, var(--a1), var(--a2), transparent, var(--a1))',
-                  filter: 'blur(36px)',
-                  opacity: run ? 0.52 : 0.2,
-                  animation: 'spinSlow 26s linear infinite',
-                }}
-              />
-            )}
-            {run && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-2 rounded-full"
-                style={{ border: '1px solid var(--a1)', animation: 'pulseBreath 5s ease-in-out infinite' }}
-              />
-            )}
-            <svg viewBox="0 0 300 300" className="absolute inset-0 w-full h-full" aria-hidden="true">
-              {DIAL_TICKS.map((t) => (
-                <line
-                  key={t.i}
-                  x1={t.x1}
-                  y1={t.y1}
-                  x2={t.x2}
-                  y2={t.y2}
-                  stroke="var(--ink)"
-                  strokeOpacity={t.major ? 0.36 : 0.14}
-                  strokeWidth={t.major ? 1.5 : 1}
-                  strokeLinecap="round"
-                />
-              ))}
-              <circle cx="150" cy="150" r="120" fill="none" stroke="var(--line)" strokeWidth="1.2" />
-              <circle
-                cx="150"
-                cy="150"
-                r="120"
-                fill="none"
-                stroke="var(--a1)"
-                strokeWidth="2.6"
-                strokeLinecap="round"
-                strokeDasharray="753.98"
-                strokeDashoffset={ringOff}
-                transform="rotate(-90 150 150)"
-                style={{
-                  transition: 'stroke-dashoffset .85s linear',
-                  filter: isCosmic ? 'drop-shadow(0 0 8px var(--a1))' : 'none',
-                }}
-              />
-              <g
-                style={{
-                  transformOrigin: '150px 150px',
-                  animation: 'secondSweep 60s linear infinite',
-                  animationPlayState: run ? 'running' : 'paused',
-                  opacity: run ? 0.55 : 0,
-                }}
-              >
-                <line x1="150" y1="150" x2="150" y2="34" stroke="var(--a2)" strokeWidth="1" strokeLinecap="round" />
-              </g>
-              <circle cx={hx} cy={hy} r="5" fill="var(--a2)" />
-              <circle cx={hx} cy={hy} r="2" fill="var(--bg)" />
-            </svg>
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-8">
-              <span className="font-mono-ed text-[10px] uppercase font-semibold" style={{ color: run ? 'var(--a2)' : 'var(--muted)' }}>
-                {statusText}
-              </span>
-              <div
-                id="timer-clock"
-                dir="ltr"
-                role="timer"
-                className="font-sans tabular-nums text-[50px] font-light leading-none mt-1.5"
-              >
-                {fmtMMSS(clockSec)}
-              </div>
-              <span className="font-mono-ed text-[10.5px] mt-2" style={{ color: 'var(--muted)' }}>
-                {isCountUp ? L.countUp : `${mode}m`}
-              </span>
+        <div className="relative -mx-4 px-4 pt-3 pb-5 mt-2 text-center overflow-hidden">
+          {/* Scenic Lavender Mountain Cabin Ambient Full-Bleed Background */}
+          <img
+            src="/timer-bg.jpg"
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center"
+            style={{ opacity: isLavender ? 0.88 : 0.62 }}
+          />
+          {/* Smooth Top & Bottom Vignette Overlay blending seamlessly into active theme */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background: isLavender
+                ? 'linear-gradient(180deg, #F3EEFF 0%, rgba(243,238,255,0.18) 22%, rgba(243,238,255,0.26) 76%, #F3EEFF 100%)'
+                : 'linear-gradient(180deg, var(--bg) 0%, rgba(17,17,19,0.34) 22%, rgba(17,17,19,0.48) 76%, var(--bg) 100%)',
+            }}
+          />
+
+          <div className="relative z-10">
+            <div className="mb-1">
+              <StandaloneCatMascot mode={run ? 'study' : 'sleep'} compact />
             </div>
+            {/* Frosted Glass Timer Dial */}
+            <div
+              className={`relative w-[256px] h-[256px] mx-auto rounded-full backdrop-blur-md ${
+                isLavender ? 'bg-white/65' : 'bg-[#111113]/70'
+              }`}
+              style={{
+                border: isLavender
+                  ? '1px solid rgba(109, 40, 217, 0.28)'
+                  : '1px solid rgba(244, 162, 97, 0.24)',
+                boxShadow: isLavender
+                  ? '0 14px 40px rgba(109, 40, 217, 0.16), inset 0 1px 0 rgba(255,255,255,0.75)'
+                  : '0 18px 46px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(245,240,230,0.08)',
+              }}
+            >
+              {isCosmic && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-6 rounded-full"
+                  style={{
+                    background: 'conic-gradient(from 0deg, var(--a1), var(--a2), transparent, var(--a1))',
+                    filter: 'blur(36px)',
+                    opacity: run ? 0.52 : 0.2,
+                    animation: 'spinSlow 26s linear infinite',
+                  }}
+                />
+              )}
+              {run && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-2 rounded-full"
+                  style={{ border: '1px solid var(--a1)', animation: 'pulseBreath 5s ease-in-out infinite' }}
+                />
+              )}
+              <svg viewBox="0 0 300 300" className="absolute inset-0 w-full h-full" aria-hidden="true">
+                {DIAL_TICKS.map((t) => (
+                  <line
+                    key={t.i}
+                    x1={t.x1}
+                    y1={t.y1}
+                    x2={t.x2}
+                    y2={t.y2}
+                    stroke="var(--ink)"
+                    strokeOpacity={t.major ? 0.42 : 0.18}
+                    strokeWidth={t.major ? 1.5 : 1}
+                    strokeLinecap="round"
+                  />
+                ))}
+                <circle cx="150" cy="150" r="120" fill="none" stroke="var(--line)" strokeWidth="1.2" />
+                <circle
+                  cx="150"
+                  cy="150"
+                  r="120"
+                  fill="none"
+                  stroke="var(--a1)"
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
+                  strokeDasharray="753.98"
+                  strokeDashoffset={ringOff}
+                  transform="rotate(-90 150 150)"
+                  style={{
+                    transition: 'stroke-dashoffset .85s linear',
+                    filter: isCosmic ? 'drop-shadow(0 0 8px var(--a1))' : 'none',
+                  }}
+                />
+                <g
+                  style={{
+                    transformOrigin: '150px 150px',
+                    animation: 'secondSweep 60s linear infinite',
+                    animationPlayState: run ? 'running' : 'paused',
+                    opacity: run ? 0.55 : 0,
+                  }}
+                >
+                  <line x1="150" y1="150" x2="150" y2="34" stroke="var(--a2)" strokeWidth="1" strokeLinecap="round" />
+                </g>
+                <circle cx={hx} cy={hy} r="5" fill="var(--a2)" />
+                <circle cx={hx} cy={hy} r="2" fill="var(--bg)" />
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-8">
+                <span className="font-mono-ed text-[10px] uppercase font-bold tracking-wider" style={{ color: run ? 'var(--a1)' : 'var(--muted)' }}>
+                  {statusText}
+                </span>
+                <div
+                  id="timer-clock"
+                  dir="ltr"
+                  role="timer"
+                  className="font-sans tabular-nums text-[50px] font-medium leading-none mt-1.5"
+                  style={{ color: 'var(--ink)' }}
+                >
+                  {fmtMMSS(clockSec)}
+                </div>
+                <span className="font-mono-ed text-[10.5px] font-medium mt-2" style={{ color: 'var(--muted)' }}>
+                  {isCountUp ? `${L.countUp} ∞` : `${mode}m`}
+                </span>
+              </div>
+            </div>
+            {renderControls()}
           </div>
-          {renderControls()}
         </div>
       )}
 

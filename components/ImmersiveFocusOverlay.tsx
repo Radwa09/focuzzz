@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { TXT } from '@/data/i18n';
 import { formatTimerClock } from '@/lib/focusEngine';
-import { LangKey, TimerMode } from '@/types/focuzzz';
+import { LangKey, ThemeKey, TimerMode } from '@/types/focuzzz';
 
 const HOLD_DURATION_MS = 3000;
 const RING_RADIUS = 122;
@@ -11,8 +11,24 @@ const RING_CIRC = 2 * Math.PI * RING_RADIUS; // ~766.55
 const HOLD_RADIUS = 30;
 const HOLD_CIRC = 2 * Math.PI * HOLD_RADIUS; // ~188.5
 
+const IMMERSIVE_TICKS = Array.from({ length: 60 }, (_, i) => {
+  const a = (i * 6 - 90) * (Math.PI / 180);
+  const major = i % 5 === 0;
+  const r1 = major ? 131 : 134;
+  const r2 = 140;
+  return {
+    i,
+    x1: (150 + r1 * Math.cos(a)).toFixed(1),
+    y1: (150 + r1 * Math.sin(a)).toFixed(1),
+    x2: (150 + r2 * Math.cos(a)).toFixed(1),
+    y2: (150 + r2 * Math.sin(a)).toFixed(1),
+    major,
+  };
+});
+
 export function ImmersiveFocusOverlay({
   lang,
+  theme = 'obsidian',
   mode,
   elapsed,
   rem,
@@ -23,6 +39,7 @@ export function ImmersiveFocusOverlay({
   onExitPause,
 }: {
   lang: LangKey;
+  theme?: ThemeKey;
   mode: TimerMode;
   elapsed: number;
   rem: number;
@@ -33,6 +50,7 @@ export function ImmersiveFocusOverlay({
   onExitPause: () => void;
 }) {
   const L = TXT[lang];
+  const isLavender = theme === 'lavender';
   const isCountUp = mode === 'up';
   const clockSec = isCountUp ? elapsed : rem;
   const prog = isCountUp
@@ -105,47 +123,52 @@ export function ImmersiveFocusOverlay({
 
   const remainingHoldSec = Math.max(1, Math.ceil(((1 - holdProgress) * HOLD_DURATION_MS) / 1000));
 
+  const inkCol = isLavender ? '#0F0A1E' : '#F5F0E6';
+  const mutedCol = isLavender ? '#5B5470' : '#B5ACA0';
+  const accent1 = isLavender ? '#6D28D9' : '#E06D53';
+  const accent2 = isLavender ? '#7C3AED' : '#F4A261';
+
   return (
     <div
       id="immersive-focus-overlay"
       className="absolute inset-0 z-40 flex flex-col items-center justify-between px-6 pt-safe pb-safe select-none overflow-hidden"
       style={{
-        background: '#111113',
-        color: '#F5F0E6',
+        background: isLavender ? '#F3EEFF' : '#111113',
+        color: inkCol,
       }}
     >
-      {/* Ambient Lo-Fi Nocturnal Glow (Terracotta Coral + Warm Amber — NO GREEN) */}
-      <div
+      {/* Full-Bleed Scenic Lavender Mountain Cabin Background */}
+      <img
+        src="/timer-bg.jpg"
+        alt=""
         aria-hidden="true"
-        className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[340px] h-[340px] rounded-full"
-        style={{
-          background: 'radial-gradient(circle, rgba(224,109,83,0.22) 0%, rgba(244,162,97,0.09) 45%, transparent 72%)',
-          filter: 'blur(28px)',
-          animation: 'pulseBreath 6.5s ease-in-out infinite',
-        }}
+        className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center"
+        style={{ opacity: isLavender ? 0.92 : 0.58 }}
       />
+      {/* Smooth Top & Bottom Theme Vignette Overlay */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -bottom-28 left-1/2 -translate-x-1/2 w-[300px] h-[300px] rounded-full"
+        className="pointer-events-none absolute inset-0"
         style={{
-          background: 'radial-gradient(circle, rgba(244,162,97,0.14) 0%, transparent 70%)',
-          filter: 'blur(32px)',
+          background: isLavender
+            ? 'linear-gradient(180deg, rgba(243,238,255,0.86) 0%, rgba(243,238,255,0.28) 38%, rgba(243,238,255,0.42) 72%, rgba(243,238,255,0.92) 100%)'
+            : 'linear-gradient(180deg, rgba(17,17,19,0.82) 0%, rgba(17,17,19,0.38) 38%, rgba(17,17,19,0.52) 72%, rgba(17,17,19,0.92) 100%)',
         }}
       />
 
       {/* Top Minimal Status Strip (No Navigation, No Settings) */}
       <div className="relative z-10 w-full flex items-center justify-between gap-2 pt-2">
         <div
-          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[10.5px] font-semibold tracking-wider uppercase"
+          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[10.5px] font-semibold tracking-wider uppercase backdrop-blur-md"
           style={{
-            background: 'rgba(224, 109, 83, 0.14)',
-            border: '1px solid rgba(224, 109, 83, 0.32)',
-            color: '#F4A261',
+            background: isLavender ? 'rgba(255, 255, 255, 0.72)' : 'rgba(17, 17, 19, 0.65)',
+            border: `1px solid ${isLavender ? 'rgba(109, 40, 217, 0.28)' : 'rgba(224, 109, 83, 0.36)'}`,
+            color: accent1,
           }}
         >
           <span
             className="w-2 h-2 rounded-full"
-            style={{ background: '#E06D53', animation: 'dotBlink 1.8s infinite' }}
+            style={{ background: accent1, animation: 'dotBlink 1.8s infinite' }}
           />
           <span>{L.deepFocusBadge}</span>
         </div>
@@ -153,11 +176,11 @@ export function ImmersiveFocusOverlay({
         <button
           type="button"
           onClick={onToggleWakeLock}
-          className="press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10.5px] font-semibold cursor-pointer"
+          className="press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10.5px] font-semibold cursor-pointer backdrop-blur-md"
           style={{
-            background: wakeLockActive ? 'rgba(244, 162, 97, 0.16)' : 'rgba(245, 240, 230, 0.06)',
-            border: `1px solid ${wakeLockActive ? 'rgba(244, 162, 97, 0.45)' : 'rgba(245, 240, 230, 0.12)'}`,
-            color: wakeLockActive ? '#F4A261' : '#9E968C',
+            background: isLavender ? 'rgba(255, 255, 255, 0.72)' : 'rgba(17, 17, 19, 0.65)',
+            border: `1px solid ${wakeLockActive ? accent2 : isLavender ? 'rgba(109,40,217,0.22)' : 'rgba(245, 240, 230, 0.16)'}`,
+            color: wakeLockActive ? accent1 : mutedCol,
           }}
           title={wakeLockActive ? L.screenAwakeOn : L.screenAwakeOff}
         >
@@ -166,15 +189,14 @@ export function ImmersiveFocusOverlay({
         </button>
       </div>
 
-      {/* Centerpiece: Nocturnal Cat Icon + Glowing Terracotta Ring + Tabular Clock */}
+      {/* Centerpiece: Sleeping Cat Icon + Frosted Glass Ring + Tabular Clock */}
       <div className="relative z-10 flex flex-col items-center justify-center my-auto w-full">
-        {/* Sleeping Cat Icon Harmonized with App Icon */}
-        <div className="mb-3" style={{ animation: 'catBob 4.2s ease-in-out infinite' }}>
-          <svg viewBox="0 0 128 112" width="76" height="66" aria-hidden="true">
-            {/* Crescent moon & subtle zZz */}
+        {/* Sleeping Cat Icon right above the clock ring */}
+        <div className="mb-2" style={{ animation: 'catBob 4.2s ease-in-out infinite' }}>
+          <svg viewBox="0 0 128 112" width="74" height="64" aria-hidden="true">
             <g transform="translate(96, 20)">
-              <circle cx="0" cy="0" r="8" fill="#F4A261" />
-              <circle cx="3.8" cy="-2" r="7.2" fill="#111113" />
+              <circle cx="0" cy="0" r="8" fill={accent2} />
+              <circle cx="3.8" cy="-2" r="7.2" fill={isLavender ? '#F3EEFF' : '#111113'} />
             </g>
             <text
               x="79"
@@ -182,7 +204,7 @@ export function ImmersiveFocusOverlay({
               fontFamily="sans-serif"
               fontWeight="800"
               fontSize="11"
-              fill="#E06D53"
+              fill={accent1}
               style={{ animation: 'zzzFloat 2.8s ease-out infinite' }}
             >
               z
@@ -193,54 +215,74 @@ export function ImmersiveFocusOverlay({
               fontFamily="sans-serif"
               fontWeight="800"
               fontSize="14"
-              fill="#F4A261"
+              fill={accent2}
               style={{ animation: 'zzzFloat 2.8s 0.9s ease-out infinite' }}
             >
               Z
             </text>
-            {/* Cat silhouette matching app icon */}
             <g transform="translate(10, 12)">
               <path
                 d="M84 82 Q105 78 102 58 Q101 52 96 54"
                 fill="none"
-                stroke="#F5F0E6"
+                stroke="#FAF7F2"
                 strokeWidth="7.5"
                 strokeLinecap="round"
               />
-              <ellipse cx="54" cy="70" rx="31" ry="23" fill="#F5F0E6" />
-              <path d="M31 41 L35 16 L50 33 Z M77 41 L73 16 L58 33 Z" fill="#F5F0E6" />
-              <path d="M35 37 L37.5 23 L47 33.5 Z M73 37 L70.5 23 L61 33.5 Z" fill="#E06D53" opacity="0.7" />
-              <circle cx="54" cy="46" r="23" fill="#F5F0E6" />
-              {/* Peaceful closed eyes */}
+              <ellipse cx="54" cy="70" rx="31" ry="23" fill="#FAF7F2" />
+              <path d="M31 41 L35 16 L50 33 Z M77 41 L73 16 L58 33 Z" fill="#FAF7F2" />
+              <path d="M35 37 L37.5 23 L47 33.5 Z M73 37 L70.5 23 L61 33.5 Z" fill={accent1} opacity="0.7" />
+              <circle cx="54" cy="46" r="23" fill="#FAF7F2" />
               <path d="M41 46 Q45.5 50 50 46" fill="none" stroke="#1C1917" strokeWidth="2.3" strokeLinecap="round" />
               <path d="M58 46 Q62.5 50 67 46" fill="none" stroke="#1C1917" strokeWidth="2.3" strokeLinecap="round" />
               <path d="M51 51.5 Q54 53.5 57 51.5" fill="none" stroke="#1C1917" strokeWidth="1.7" strokeLinecap="round" />
-              {/* Terracotta collar + amber bell */}
-              <rect x="35" y="61" width="38" height="7" rx="3.5" fill="#E06D53" />
-              <circle cx="54" cy="68.5" r="3.4" fill="#F4A261" />
+              <rect x="35" y="61" width="38" height="7" rx="3.5" fill={accent1} />
+              <circle cx="54" cy="68.5" r="3.4" fill={accent2} />
             </g>
           </svg>
         </div>
 
-        {/* Progress Ring & Ticking Timer */}
-        <div className="relative w-[274px] h-[274px] flex items-center justify-center">
+        {/* Frosted Glass Progress Ring & Ticking Timer */}
+        <div
+          className={`relative w-[274px] h-[274px] rounded-full flex items-center justify-center backdrop-blur-md ${
+            isLavender ? 'bg-white/65' : 'bg-[#111113]/70'
+          }`}
+          style={{
+            border: isLavender
+              ? '1px solid rgba(109, 40, 217, 0.30)'
+              : '1px solid rgba(244, 162, 97, 0.28)',
+            boxShadow: isLavender
+              ? '0 18px 48px rgba(109, 40, 217, 0.18), inset 0 1px 0 rgba(255,255,255,0.8)'
+              : '0 22px 54px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(245,240,230,0.08)',
+          }}
+        >
           <svg viewBox="0 0 300 300" className="absolute inset-0 w-full h-full" aria-hidden="true">
             <defs>
               <linearGradient id="immersiveRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#E06D53" />
-                <stop offset="100%" stopColor="#F4A261" />
+                <stop offset="0%" stopColor={accent1} />
+                <stop offset="100%" stopColor={accent2} />
               </linearGradient>
             </defs>
-            {/* Subtle track */}
+            {IMMERSIVE_TICKS.map((t) => (
+              <line
+                key={t.i}
+                x1={t.x1}
+                y1={t.y1}
+                x2={t.x2}
+                y2={t.y2}
+                stroke={inkCol}
+                strokeOpacity={t.major ? 0.38 : 0.16}
+                strokeWidth={t.major ? 1.5 : 1}
+                strokeLinecap="round"
+              />
+            ))}
             <circle
               cx="150"
               cy="150"
               r={RING_RADIUS}
               fill="none"
-              stroke="rgba(245, 240, 230, 0.09)"
+              stroke={isLavender ? 'rgba(109,40,217,0.14)' : 'rgba(245, 240, 230, 0.10)'}
               strokeWidth="4"
             />
-            {/* Glowing terracotta/coral progress arc */}
             <circle
               cx="150"
               cy="150"
@@ -254,48 +296,60 @@ export function ImmersiveFocusOverlay({
               transform="rotate(-90 150 150)"
               style={{
                 transition: 'stroke-dashoffset 0.5s linear',
-                filter: 'drop-shadow(0 0 10px rgba(224, 109, 83, 0.65))',
+                filter: `drop-shadow(0 0 10px ${isLavender ? 'rgba(109,40,217,0.45)' : 'rgba(224,109,83,0.6)'})`,
               }}
             />
-            {/* Orbiting warm amber dot */}
-            <circle cx={headX} cy={headY} r="5.5" fill="#F4A261" />
-            <circle cx={headX} cy={headY} r="2.2" fill="#111113" />
+            <circle cx={headX} cy={headY} r="5.5" fill={accent2} />
+            <circle cx={headX} cy={headY} r="2.2" fill={isLavender ? '#FFFFFF' : '#111113'} />
           </svg>
 
           <div className="relative z-10 flex flex-col items-center text-center px-6">
+            <span
+              className="font-mono-ed text-[10px] uppercase font-bold tracking-widest mb-1"
+              style={{ color: accent1 }}
+            >
+              {L.running}
+            </span>
             <div
               id="immersive-timer-clock"
               dir="ltr"
               role="timer"
-              className="font-sans tabular-nums font-light tracking-tight leading-none"
+              className="font-sans tabular-nums font-medium tracking-tight leading-none"
               style={{
-                fontSize: clockSec >= 3600 ? '44px' : '58px',
-                color: '#F5F0E6',
+                fontSize: clockSec >= 3600 ? '42px' : '54px',
+                color: inkCol,
               }}
             >
               {formatTimerClock(clockSec)}
             </div>
             <div
-              className="mt-2.5 text-[11px] font-sans tabular-nums font-medium uppercase tracking-widest"
-              style={{ color: '#9E968C' }}
+              className="mt-2 text-[11px] font-sans tabular-nums font-semibold tracking-wider"
+              style={{ color: mutedCol }}
             >
-              {isCountUp ? L.countUp : `${mode}m`}
+              {isCountUp ? `${L.countUp} ∞` : `${mode}m`}
             </div>
           </div>
         </div>
 
         {/* Current Task Name & Interruption Counter */}
-        <div className="mt-5 text-center max-w-[290px]">
-          <div className="text-[16px] font-semibold leading-snug truncate" style={{ color: '#F5F0E6' }}>
+        <div className="mt-4 text-center max-w-[290px]">
+          <div
+            className="inline-block px-3.5 py-1.5 rounded-full text-[14px] font-semibold leading-snug truncate max-w-full backdrop-blur-md"
+            style={{
+              background: isLavender ? 'rgba(255,255,255,0.68)' : 'rgba(17,17,19,0.65)',
+              border: `1px solid ${isLavender ? 'rgba(109,40,217,0.2)' : 'rgba(245,240,230,0.12)'}`,
+              color: inkCol,
+            }}
+          >
             {taskTitle || (lang === 'ar' ? 'جلسة تركيز عميق' : 'Deep Focus Session')}
           </div>
           {interruptions > 0 && (
             <div
-              className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-0.5 rounded-full text-[11px] font-sans tabular-nums font-semibold"
+              className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-0.5 rounded-full text-[11px] font-sans tabular-nums font-semibold backdrop-blur-md"
               style={{
-                background: 'rgba(224, 109, 83, 0.16)',
-                border: '1px solid rgba(224, 109, 83, 0.36)',
-                color: '#F4A261',
+                background: isLavender ? 'rgba(109, 40, 217, 0.14)' : 'rgba(224, 109, 83, 0.20)',
+                border: `1px solid ${accent1}`,
+                color: accent1,
               }}
             >
               <span>⚠</span>
@@ -328,8 +382,8 @@ export function ImmersiveFocusOverlay({
               cx="36"
               cy="36"
               r={HOLD_RADIUS}
-              fill="rgba(245, 240, 230, 0.05)"
-              stroke="rgba(245, 240, 230, 0.16)"
+              fill={isLavender ? 'rgba(255,255,255,0.72)' : 'rgba(17,17,19,0.72)'}
+              stroke={isLavender ? 'rgba(109,40,217,0.28)' : 'rgba(245, 240, 230, 0.22)'}
               strokeWidth="3"
             />
             <circle
@@ -346,15 +400,15 @@ export function ImmersiveFocusOverlay({
           </svg>
           <span
             className="relative z-10 font-sans tabular-nums text-xs font-bold"
-            style={{ color: holding ? '#F4A261' : '#F5F0E6' }}
+            style={{ color: holding ? accent1 : inkCol }}
           >
             {holding ? `${remainingHoldSec}s` : '⏸'}
           </span>
         </button>
 
         <div
-          className="mt-2.5 text-[11.5px] font-medium text-center transition-colors"
-          style={{ color: earlyHint || holding ? '#F4A261' : '#9E968C' }}
+          className="mt-2.5 text-[11.5px] font-semibold text-center transition-colors"
+          style={{ color: earlyHint || holding ? accent1 : mutedCol }}
         >
           {holding ? L.holdKeeping : earlyHint ? L.keepHoldingHint : L.holdToExit}
         </div>
