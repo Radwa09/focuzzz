@@ -432,12 +432,20 @@ export function FocuzzzApp() {
     };
     const onWinFocus = () => refreshAll(false);
 
+    // Lightweight 10-second smart background poll while visible (works even without ALTER PUBLICATION)
+    const pollId = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        refreshAll(false);
+      }
+    }, 10_000);
+
     document.addEventListener('visibilitychange', onVis);
     window.addEventListener('focus', onWinFocus);
 
     return () => {
       unsub();
       unsubReqs();
+      clearInterval(pollId);
       document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('focus', onWinFocus);
     };

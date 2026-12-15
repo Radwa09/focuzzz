@@ -54,6 +54,65 @@ export interface RoomPresencePayload {
 
 type TaskExtraMeta = Pick<TaskItem, 'tag' | 'min' | 'skill' | 'lessonId' | 'ytUrl'>;
 
+/**
+ * Graceful Column-Fallback Wrapper:
+ * Catches PostgREST missing-column errors (`PGRST204` / `42703`), strips the
+ * unrecognized column from the payload, and immediately retries so writes
+ * never fail against the live schema even without manual SQL migrations.
+ */
+function extractMissingColumn(errMsg: string): string | null {
+  // PostgREST: "Could not find the 'foo_bar' column of 'tasks' in the schema cache"
+  const pgrst = errMsg.match(/Could not find the '([^']+)' column/i);
+  if (pgrst?.[1]) return pgrst[1];
+  // Postgres 42703: 'column tasks.foo_bar does not exist' or 'column "foo_bar" of relation ...'
+  const pg1 = errMsg.match(/column "([^"]+)"/i);
+  if (pg1?.[1]) return pg1[1];
+  const pg2 = errMsg.match(/column [a-z0-9_]+\.([a-z0-9_]+) does not exist/i);
+  if (pg2?.[1]) return pg2[1];
+  return null;
+}
+
+async function adaptiveWrite(
+  table: string,
+  op: 'insert' | 'upsert' | 'update',
+  initialPayload: Record<string, any>,
+  opts?: { onConflict?: string; match?: Record<string, any> }
+): Promise<{ error: string | null }> {
+  const sb = getSupabaseClient();
+  if (!sb) return { error: 'Supabase not configured' };
+
+  const payload = { ...initialPayload };
+  for (let attempt = 0; attempt < 8; attempt++) {
+    if (Object.keys(payload).length === 0) return { error: null };
+    let res: { error: any };
+    if (op === 'insert') {
+      res = await sb.from(table).insert(payload);
+    } else if (op === 'upsert') {
+      res = await sb.from(table).upsert(payload, opts?.onConflict ? { onConflict: opts.onConflict } : undefined);
+    } else {
+      let q = sb.from(table).update(payload);
+      if (opts?.match) {
+        for (const [k, v] of Object.entries(opts.match)) q = q.eq(k, v);
+      }
+      res = await q;
+    }
+
+    if (!res.error) return { error: null };
+    const code = res.error.code || '';
+    const msg = res.error.message || '';
+    if (code === '42501') return { error: msg }; // RLS violation, don't retry
+    if (code === 'PGRST204' || code === '42703' || msg.includes('schema cache') || msg.includes('does not exist')) {
+      const badCol = extractMissingColumn(msg);
+      if (badCol && badCol in payload) {
+        delete payload[badCol];
+        continue;
+      }
+    }
+    return { error: msg };
+  }
+  return { error: 'Exceeded adaptive write retries' };
+}
+
 /** Extracts an invite code from `?invite=...`, a full URL, or a raw invite token. */
 export function extractInviteCode(raw: string): string {
   const trimmed = (raw || '').trim();
@@ -261,40 +320,24 @@ export async function ensureUserProfileSynced(
     (isPrimaryAdmin ? 'Radwa' : user.email?.split('@')[0] || 'Student');
   const photo = avatarUrl ?? meta.custom_avatar_url ?? meta.avatar_url ?? meta.picture ?? null;
   const now = new Date().toISOString();
-
-  const payloads: Array<Record<string, any>> = [
+  await adaptiveWrite(
+    'profiles',
+    'upsert',
     {
       id: user.id,
-      email: user.email || null,
       display_name: name,
-      avatar_url: photo,
-      last_seen_at: now,
+      updated_at: now,
+      ...(photo ? { avatar_url: photo } : {}),
       ...(isPrimaryAdmin ? { is_admin: true } : {}),
     },
-    { id: user.id, email: user.email || null, display_name: name, avatar_url: photo, last_seen_at: now },
-    { id: user.id, display_name: name, avatar_url: photo },
-    { id: user.id, avatar_url: photo },
-  ];
-
-  for (const payload of payloads) {
-    const { error } = await sb.from('profiles').upsert(payload, { onConflict: 'id' });
-    if (!error) return;
-    if (error.code === '42501') {
-      console.warn('[Focuzzz] profiles upsert blocked by RLS:', error.message);
-      return;
-    }
-  }
+    { onConflict: 'id' }
+  );
 }
 
-/** Active Heartbeat: updates `profiles.last_seen_at` on app open, focus start, or periodic ping */
+/** Active Heartbeat: updates `profiles.updated_at` / `last_seen_at` on app open or focus start */
 export async function sendActiveHeartbeat(user: User): Promise<void> {
-  const sb = getSupabaseClient();
-  if (!sb) return;
   const now = new Date().toISOString();
-  const { error } = await sb.from('profiles').update({ last_seen_at: now }).eq('id', user.id);
-  if (error && error.code !== '42703') {
-    console.warn('[Focuzzz] heartbeat update warning:', error.message);
-  }
+  await adaptiveWrite('profiles', 'update', { updated_at: now, last_seen_at: now }, { match: { id: user.id } });
 }
 
 /** Activity & Co-Study Event Logger (`user_signed_up`, `user_logged_in`, `room_joined`, `focus_session_completed`) */
@@ -648,27 +691,33 @@ export async function loadStudySessions(user: User | null): Promise<FocusSession
   const sb = getSupabaseClient();
   if (!sb) return local;
   try {
+    // Live schema columns: id, user_id, task_id, room_id, skill_id, mode, started_at, ended_at
     const { data, error } = await sb
       .from('study_sessions')
       .select('*')
       .eq('user_id', user.id)
-      .order('created_at', { ascending: false })
+      .order('ended_at', { ascending: false })
       .limit(300);
     if (error) {
       console.warn('[Focuzzz] study_sessions select error:', error.message);
       return local;
     }
     const remote: FocusSessionRecord[] = (data || []).map((row: any) => {
-      const sec = Number(row.duration_seconds ?? (Number(row.duration_minutes) || 1) * 60);
+      const startedMs = row.started_at ? new Date(row.started_at).getTime() : 0;
+      const endedIso = row.ended_at || row.completed_at || row.created_at || new Date().toISOString();
+      const endedMs = new Date(endedIso).getTime();
+      const derivedSec =
+        startedMs && endedMs > startedMs ? Math.max(60, Math.round((endedMs - startedMs) / 1000)) : 60;
+      const sec = Number(row.duration_seconds ?? (row.duration_minutes ? Number(row.duration_minutes) * 60 : derivedSec));
       const min = Math.max(1, Number(row.duration_minutes ?? Math.round(sec / 60)));
       return {
         id: String(row.id),
-        title: row.title || row.task_title || 'Focus Session',
+        title: row.title || row.task_title || (row.mode === 'pomodoro' ? 'Pomodoro Session' : 'Focus Session'),
         durationSeconds: sec,
         durationMin: min,
         taskId: row.task_id ? String(row.task_id) : undefined,
-        skill: row.skill || row.skill_slug || undefined,
-        completedAt: row.ended_at || row.completed_at || row.created_at || new Date().toISOString(),
+        skill: row.skill || row.skill_slug || (row.skill_id ? String(row.skill_id) : undefined),
+        completedAt: endedIso,
       };
     });
     // Merge remote (source of truth) + any unsynced local sessions
@@ -693,77 +742,41 @@ export async function recordStudySession(
   saveStore(storeKey, next);
 
   if (!user) return { sessions: next, dbError: null };
-  const sb = getSupabaseClient();
-  if (!sb) return { sessions: next, dbError: 'Supabase not configured' };
 
   const startedAt = new Date(new Date(record.completedAt).getTime() - record.durationSeconds * 1000).toISOString();
   const isUuid = (v?: string) => Boolean(v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v));
 
-  const payloads: Array<Record<string, any>> = [
-    {
-      user_id: user.id,
-      ...(isUuid(record.taskId) ? { task_id: record.taskId } : {}),
-      task_title: record.title,
-      subject: record.skill || record.title,
-      source: 'mobile',
-      duration_seconds: record.durationSeconds,
-      duration_minutes: record.durationMin,
-      started_at: startedAt,
-      ended_at: record.completedAt,
-      completed_at: record.completedAt,
-    },
-    {
-      user_id: user.id,
-      ...(isUuid(record.taskId) ? { task_id: record.taskId } : {}),
-      duration_seconds: record.durationSeconds,
-      duration_minutes: record.durationMin,
-      started_at: startedAt,
-      ended_at: record.completedAt,
-    },
-    {
-      user_id: user.id,
-      duration_seconds: record.durationSeconds,
-      started_at: startedAt,
-      ended_at: record.completedAt,
-    },
-    {
-      user_id: user.id,
-      duration_minutes: record.durationMin,
-      completed_at: record.completedAt,
-    },
-  ];
+  // Matches exact live `study_sessions` columns (user_id, task_id, mode, started_at, ended_at)
+  // while adaptiveWrite strips any optional extra columns gracefully
+  const { error: dbError } = await adaptiveWrite('study_sessions', 'insert', {
+    user_id: user.id,
+    ...(isUuid(record.taskId) ? { task_id: record.taskId } : {}),
+    mode: record.title.toLowerCase().includes('pomodoro') ? 'pomodoro' : 'focus',
+    started_at: startedAt,
+    ended_at: record.completedAt,
+    duration_seconds: record.durationSeconds,
+    duration_minutes: record.durationMin,
+    task_title: record.title,
+    source: 'mobile',
+  });
 
-  let lastErr: string | null = null;
-  for (const payload of payloads) {
-    const { error } = await sb.from('study_sessions').insert(payload);
-    if (!error) {
-      lastErr = null;
-      break;
-    }
-    lastErr = error.message;
-    console.warn('[Focuzzz] study_sessions insert attempt failed:', error.message);
-    if (error.code === '42501') break; // RLS policy violation, don't retry
-  }
-
-  // Sync updated streak & total focus minutes to `profiles` for instant web/mobile parity
+  // Update `profiles.updated_at` (plus optional streak columns if present) via adaptiveWrite
   const stats = computeFocusStats(next);
   const nowIso = new Date().toISOString();
-  const profilePayloads: Array<Record<string, any>> = [
+  await adaptiveWrite(
+    'profiles',
+    'update',
     {
+      updated_at: nowIso,
       total_focus_minutes: stats.totalFocusMinutes,
       current_streak: stats.streakDays,
       longest_streak: stats.longestStreak,
       last_seen_at: nowIso,
     },
-    { last_seen_at: nowIso },
-  ];
-  for (const pp of profilePayloads) {
-    const { error: pErr } = await sb.from('profiles').update(pp).eq('id', user.id);
-    if (!pErr) break;
-    if (pErr.code === '42501') break;
-  }
+    { match: { id: user.id } }
+  );
 
-  return { sessions: next, dbError: lastErr };
+  return { sessions: next, dbError };
 }
 
 /** 4. Strict Per-User `tasks` Table Sync + Guest-to-Auth Migration */
@@ -795,12 +808,17 @@ export async function loadTasks(user: User | null): Promise<TaskItem[]> {
     const remote: TaskItem[] = (data || []).map((r: any) => {
       const id = String(r.id);
       const extra = metaMap[id];
+      const isDone =
+        Boolean(r.completed_at) ||
+        r.state === 'done' ||
+        r.state === 'completed' ||
+        Boolean(r.completed ?? r.is_completed ?? r.status === 'done');
       return {
         id,
         title: r.title || '',
         tag: (r.tag === 'build' || r.tag === 'review' ? r.tag : extra?.tag) || 'study',
         min: Number(r.target_minutes ?? r.estimated_minutes ?? extra?.min ?? 25),
-        done: Boolean(r.completed ?? r.is_completed ?? r.status === 'done'),
+        done: isDone,
         skill: r.skill || extra?.skill || undefined,
         lessonId: r.lesson_id || extra?.lessonId || undefined,
         ytUrl: r.youtube_url || extra?.ytUrl || undefined,
@@ -834,56 +852,30 @@ export async function saveTaskItem(
   };
   saveTaskMetaMap(user.id, metaMap);
 
-  const sb = getSupabaseClient();
-  if (!sb) return { error: 'Supabase not configured' };
+  const isUuid = (v?: string) => Boolean(v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v));
+  const nowIso = new Date().toISOString();
 
-  const payloads: Array<Record<string, any>> = [
+  // Matches exact live `tasks` columns: id, user_id, title, state, completed_at, updated_at
+  // while adaptiveWrite strips any optional columns not present in PostgREST schema cache
+  return adaptiveWrite(
+    'tasks',
+    'upsert',
     {
-      id: task.id,
+      ...(isUuid(task.id) ? { id: task.id } : {}),
       user_id: user.id,
       title: task.title,
+      state: task.done ? 'done' : 'todo',
+      completed_at: task.done ? nowIso : null,
+      updated_at: nowIso,
       completed: task.done,
       is_completed: task.done,
       tag: task.tag,
       target_minutes: task.min,
-      skill: task.skill || null,
       lesson_id: task.lessonId || null,
       youtube_url: task.ytUrl || null,
     },
-    {
-      id: task.id,
-      user_id: user.id,
-      title: task.title,
-      completed: task.done,
-      tag: task.tag,
-      target_minutes: task.min,
-      skill: task.skill || null,
-      lesson_id: task.lessonId || null,
-      youtube_url: task.ytUrl || null,
-    },
-    {
-      id: task.id,
-      user_id: user.id,
-      title: task.title,
-      completed: task.done,
-    },
-    {
-      id: task.id,
-      user_id: user.id,
-      title: task.title,
-      is_completed: task.done,
-    },
-  ];
-
-  let lastErr: string | null = null;
-  for (const payload of payloads) {
-    const { error } = await sb.from('tasks').upsert(payload, { onConflict: 'id' });
-    if (!error) return { error: null };
-    lastErr = error.message;
-    console.warn('[Focuzzz] tasks upsert attempt failed:', error.message);
-    if (error.code === '42501') break;
-  }
-  return { error: lastErr };
+    { onConflict: 'id' }
+  );
 }
 
 export async function deleteTaskItem(
@@ -1058,20 +1050,16 @@ export async function sendRoomJoinRequest(
   user: User,
   room: StudyRoom
 ): Promise<{ ok: boolean; error?: string }> {
-  const sb = getSupabaseClient();
-  if (!sb) return { ok: false, error: 'Supabase not configured' };
   const hostId = room.hostId;
-  if (!hostId) return { ok: false, error: 'Room host unavailable' };
-  const { error } = await sb.from('room_join_requests').insert({
+  const res = await adaptiveWrite('room_join_requests', 'insert', {
     room_id: room.id,
     requester_id: user.id,
-    host_id: hostId,
+    user_id: user.id,
+    ...(hostId ? { host_id: hostId } : {}),
+    state: 'pending',
     status: 'pending',
   });
-  if (error) {
-    console.warn('[Focuzzz] sendRoomJoinRequest error:', error.message);
-    return { ok: false, error: error.message };
-  }
+  if (res.error) return { ok: false, error: res.error };
   return { ok: true };
 }
 
@@ -1080,21 +1068,15 @@ export async function respondToJoinRequest(
   req: RoomJoinRequest,
   decision: 'accepted' | 'rejected'
 ): Promise<{ ok: boolean; error?: string }> {
-  const sb = getSupabaseClient();
-  if (!sb) return { ok: false, error: 'Supabase not configured' };
-  const { error } = await sb
-    .from('room_join_requests')
-    .update({ status: decision })
-    .eq('id', req.id)
-    .eq('host_id', user.id);
-  if (error) {
-    console.warn('[Focuzzz] respondToJoinRequest error:', error.message);
-    return { ok: false, error: error.message };
-  }
+  const res = await adaptiveWrite(
+    'room_join_requests',
+    'update',
+    { state: decision, status: decision },
+    { match: { id: req.id } }
+  );
+  if (res.error) return { ok: false, error: res.error };
   if (decision === 'accepted') {
-    try {
-      await sb.from('room_members').upsert({ room_id: req.roomId, user_id: req.requesterId });
-    } catch { }
+    await adaptiveWrite('room_members', 'upsert', { room_id: req.roomId, user_id: req.requesterId, role: 'member' });
   }
   return { ok: true };
 }
@@ -1137,27 +1119,29 @@ export async function createStudyRoom(user: User, name: string): Promise<StudyRo
   const sb = getSupabaseClient();
   if (!sb) return null;
   try {
+    // Live schema columns: id, name, description, created_by, created_at
     const { data, error } = await sb
       .from('study_rooms')
-      .insert({ name, created_by: user.id, owner_id: user.id })
+      .insert({ name, created_by: user.id })
       .select('*')
       .single();
     if (error || !data) {
       if (error) console.warn('[Focuzzz] createStudyRoom fallback:', error.message);
-      return { id: 'room-' + Date.now(), name, memberCount: 1, maxMembers: MAX_ROOM_MEMBERS };
+      return { id: 'room-' + Date.now(), name, hostId: user.id, memberCount: 1, maxMembers: MAX_ROOM_MEMBERS };
     }
     try {
-      await sb.from('room_members').upsert({ room_id: data.id, user_id: user.id });
+      await adaptiveWrite('room_members', 'upsert', { room_id: data.id, user_id: user.id, role: 'host' });
     } catch { }
     return {
       id: String(data.id),
       name: data.name || name,
+      hostId: user.id,
       inviteCode: data.invite_code || undefined,
       memberCount: 1,
       maxMembers: MAX_ROOM_MEMBERS,
     };
   } catch {
-    return { id: 'room-' + Date.now(), name, memberCount: 1, maxMembers: MAX_ROOM_MEMBERS };
+    return { id: 'room-' + Date.now(), name, hostId: user.id, memberCount: 1, maxMembers: MAX_ROOM_MEMBERS };
   }
 }
 
@@ -1203,25 +1187,34 @@ export async function loadRoomMessages180d(roomId: string): Promise<ChatMessage[
   if (!sb || roomId.startsWith('invite-') || roomId.startsWith('room-')) return [];
   try {
     const cutoff = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000).toISOString();
+    // Live schema columns: id, room_id, sender_id, body, created_at
     const { data, error } = await sb
       .from('room_messages')
-      .select('*, profiles:user_id(display_name, full_name, username, avatar_url)')
+      .select('id, room_id, sender_id, body, created_at')
       .eq('room_id', roomId)
       .gte('created_at', cutoff)
       .order('created_at', { ascending: true })
       .limit(100);
     if (error || !data) return [];
-    return data.map((m: any) => {
+    const senderIds = Array.from(new Set((data as any[]).map((m) => m.sender_id).filter(Boolean).map(String)));
+    const profMap = new Map<string, string>();
+    if (senderIds.length > 0) {
+      const { data: profs } = await sb.from('profiles').select('id, display_name').in('id', senderIds);
+      for (const p of (profs || []) as any[]) {
+        profMap.set(String(p.id), p.display_name || 'Member');
+      }
+    }
+    return (data as any[]).map((m) => {
       const d = new Date(m.created_at || Date.now());
-      const prof = m.profiles || {};
+      const sid = String(m.sender_id || '');
       return {
         id: String(m.id),
-        userId: m.user_id,
-        senderName: prof.display_name || prof.full_name || prof.username || 'Member',
-        senderAvatarUrl: prof.avatar_url || null,
+        userId: sid || undefined,
+        senderName: profMap.get(sid) || 'Member',
+        senderAvatarUrl: null,
         senderAvatarIdx: 0,
         time: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,
-        text: m.content || m.body || m.message || '',
+        text: m.body || m.content || m.message || '',
       };
     });
   } catch {
@@ -1230,12 +1223,12 @@ export async function loadRoomMessages180d(roomId: string): Promise<ChatMessage[
 }
 
 export async function persistRoomMessage(user: User, roomId: string, content: string): Promise<void> {
-  const sb = getSupabaseClient();
-  if (!sb || roomId.startsWith('invite-') || roomId.startsWith('room-')) return;
-  try {
-    const { error } = await sb.from('room_messages').insert({ room_id: roomId, user_id: user.id, content });
-    if (error) console.warn('[Focuzzz] room_messages insert error:', error.message);
-  } catch { }
+  if (roomId.startsWith('invite-') || roomId.startsWith('room-')) return;
+  await adaptiveWrite('room_messages', 'insert', {
+    room_id: roomId,
+    sender_id: user.id,
+    body: content,
+  });
 }
 
 /** 6. Real `friendships` joined with `profiles` */
