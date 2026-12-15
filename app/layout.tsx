@@ -26,10 +26,10 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
-  themeColor: '#0B0B0D',
+  themeColor: '#0A0A0B',
 };
 
-const THEME_INIT_SCRIPT = `(function(){try{var raw=localStorage.getItem('fz_pwa_theme');var t=raw?JSON.parse(raw):'obsidian';if(t==='obsidian'||t==='cosmic'||t==='cafe'||t==='abyss'||t==='lavender'){document.documentElement.dataset.theme=t;}else{document.documentElement.dataset.theme='obsidian';}}catch(e){document.documentElement.dataset.theme='obsidian';}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var bg={obsidian:'#0A0A0B',cosmic:'#0B0914',cafe:'#161224',abyss:'#091124',lavender:'#F3EEFF'};var raw=localStorage.getItem('fz_pwa_theme');var t=raw?JSON.parse(raw):'obsidian';if(!bg[t])t='obsidian';document.documentElement.dataset.theme=t;document.documentElement.style.backgroundColor=bg[t];}catch(e){document.documentElement.dataset.theme='obsidian';document.documentElement.style.backgroundColor='#0A0A0B';}})();`;
 
 export default function RootLayout({
   children,
