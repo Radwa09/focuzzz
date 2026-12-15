@@ -22,6 +22,7 @@
   --lamp-rgb: 244, 162, 97;
   --outer: #09090b;
   --btn-shadow: 0 10px 28px rgba(224, 109, 83, 0.3);
+  --brand-zzz: #7c3aed;
   --clock-font: 'Inter', 'Cairo', 'IBM Plex Sans Arabic', sans-serif;
 }
 
@@ -106,6 +107,7 @@
   --lamp-rgb: 124, 58, 237;
   --outer: #e9e2ff;
   --btn-shadow: 0 10px 26px rgba(109, 40, 217, 0.24);
+  --brand-zzz: #6d28d9;
   --clock-font: 'Inter', 'Cairo', 'IBM Plex Sans Arabic', sans-serif;
 }
 

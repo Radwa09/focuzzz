@@ -9,7 +9,7 @@ export const SUPABASE_KEY =
   '';
 
 export const PATHLY_APP_ORIGIN =
-  process.env.NEXT_PUBLIC_PATHLY_APP_ORIGIN || 'https://focuzzz-study.vercel.app';
+  process.env.NEXT_PUBLIC_FOCUZZZ_STUDY_ORIGIN || 'https://focuzzz-study.vercel.app';
 
 export const ADMIN_EMAIL = (process.env.NEXT_PUBLIC_ADMIN_EMAIL || 'aliradwa999@gmail.com')
   .trim()

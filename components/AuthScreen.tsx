@@ -121,12 +121,17 @@ export function AuthScreen({
     <div className="flex flex-col min-h-full justify-between px-5 pt-safe pb-safe">
       {/* Header: Brand + Theme Studio Pill + AR/EN */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <svg width="15" height="15" viewBox="0 0 24 24" className="shrink-0" aria-hidden="true">
-            <path d="M20.2 14.8A8.5 8.5 0 0 1 9.2 3.8a8.5 8.5 0 1 0 11 11z" style={{ fill: 'var(--lamp)' }} />
-          </svg>
-          <span className="font-fun text-base font-bold truncate" style={{ color: 'var(--ink)' }} dir="ltr">
-            Focuzzz
+        <div className="flex items-center gap-2 min-w-0">
+          <img
+            src="/logo.png"
+            alt="Focuzzz"
+            width={24}
+            height={24}
+            className="w-6 h-6 rounded-lg shrink-0 object-cover"
+          />
+          <span className="font-fun text-base font-bold truncate" dir="ltr">
+            <span style={{ color: 'var(--ink)' }}>Focu</span>
+            <span style={{ color: 'var(--brand-zzz, #6D28D9)' }}>zzz</span>
           </span>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
@@ -158,8 +163,9 @@ export function AuthScreen({
       {/* Standalone State-Aware Cat Mascot (Sleeps zZz -> Wakes on Input Focus) */}
       <div className="mt-2 text-center">
         <StandaloneCatMascot mode={view === 'form' && awake ? 'wake' : 'sleep'} />
-        <h1 className="font-fun text-[34px] font-bold leading-tight mt-1 mb-0" style={{ color: 'var(--ink)' }} dir="ltr">
-          Focuzzz
+        <h1 className="font-fun text-[34px] font-bold leading-tight mt-1 mb-0" dir="ltr">
+          <span style={{ color: 'var(--ink)' }}>Focu</span>
+          <span style={{ color: 'var(--brand-zzz, #6D28D9)' }}>zzz</span>
         </h1>
         <p className="text-[12.5px] mt-1.5 mb-0 mx-auto max-w-[290px] leading-relaxed" style={{ color: 'var(--muted)' }}>
           {pendingInvite ? L.authGateInvite : view === 'welcome' ? L.welcomeSub : L.tagline}

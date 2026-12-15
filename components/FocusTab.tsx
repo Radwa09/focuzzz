@@ -231,8 +231,16 @@ export function FocusTab({
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
+              <img
+                src="/logo.png"
+                alt="Focuzzz"
+                width={18}
+                height={18}
+                className="w-[18px] h-[18px] rounded-[5px] shrink-0 object-cover"
+              />
               <span className="font-fun text-[15px] font-bold leading-none truncate" dir="ltr">
-                Focuzzz
+                <span style={{ color: 'var(--ink)' }}>Focu</span>
+                <span style={{ color: 'var(--brand-zzz, #6D28D9)' }}>zzz</span>
               </span>
               {isAdmin && !isGuest ? (
                 <button
