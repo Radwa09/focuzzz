@@ -112,6 +112,7 @@ export function FocusTab({
 
   const isCafe = theme === 'cafe';
   const isLavender = theme === 'lavender';
+  const isObsidian = theme === 'obsidian';
   const isCosmic = theme === 'cosmic' || theme === 'abyss';
   const isCountUp = mode === 'up';
   const isStandardPreset = mode === 'up' || mode === 25 || mode === 50 || mode === 60 || mode === 90;
@@ -545,7 +546,7 @@ export function FocusTab({
               className={
                 isLavender
                   ? 'relative w-[256px] h-[256px] mx-auto rounded-full backdrop-blur-md bg-white/65'
-                  : 'relative w-[256px] h-[256px] mx-auto'
+                  : 'relative w-[256px] h-[256px] mx-auto rounded-full'
               }
               style={
                 isLavender
@@ -554,7 +555,9 @@ export function FocusTab({
                       boxShadow:
                         '0 14px 40px rgba(109, 40, 217, 0.16), inset 0 1px 0 rgba(255,255,255,0.75)',
                     }
-                  : undefined
+                  : isObsidian
+                    ? { background: '#0A0A0B' }
+                    : undefined
               }
             >
               {isCosmic && (
@@ -569,7 +572,7 @@ export function FocusTab({
                   }}
                 />
               )}
-              {run && (
+              {run && !isObsidian && (
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute inset-2 rounded-full"
@@ -577,27 +580,37 @@ export function FocusTab({
                 />
               )}
               <svg viewBox="0 0 300 300" className="absolute inset-0 w-full h-full" aria-hidden="true">
-                {DIAL_TICKS.map((t) => (
-                  <line
-                    key={t.i}
-                    x1={t.x1}
-                    y1={t.y1}
-                    x2={t.x2}
-                    y2={t.y2}
-                    stroke="var(--ink)"
-                    strokeOpacity={t.major ? 0.42 : 0.18}
-                    strokeWidth={t.major ? 1.5 : 1}
-                    strokeLinecap="round"
-                  />
-                ))}
-                <circle cx="150" cy="150" r="120" fill="none" stroke="var(--line)" strokeWidth="1.2" />
+                {DIAL_TICKS.map((t) => {
+                  const isCardinal = t.i % 15 === 0;
+                  return (
+                    <line
+                      key={t.i}
+                      x1={t.x1}
+                      y1={t.y1}
+                      x2={t.x2}
+                      y2={t.y2}
+                      stroke={isObsidian ? (isCardinal ? '#52525B' : '#2A2A2E') : 'var(--ink)'}
+                      strokeOpacity={isObsidian ? 1 : t.major ? 0.42 : 0.18}
+                      strokeWidth={isCardinal && isObsidian ? 1.6 : t.major ? 1.4 : 1}
+                      strokeLinecap="round"
+                    />
+                  );
+                })}
                 <circle
                   cx="150"
                   cy="150"
                   r="120"
                   fill="none"
-                  stroke="var(--a1)"
-                  strokeWidth="2.8"
+                  stroke={isObsidian ? '#1E1E22' : 'var(--line)'}
+                  strokeWidth="1.2"
+                />
+                <circle
+                  cx="150"
+                  cy="150"
+                  r="120"
+                  fill="none"
+                  stroke={isObsidian ? '#FFFFFF' : 'var(--a1)'}
+                  strokeWidth={isObsidian ? '2.2' : '2.8'}
                   strokeLinecap="round"
                   strokeDasharray="753.98"
                   strokeDashoffset={ringOff}
@@ -607,35 +620,65 @@ export function FocusTab({
                     filter: isCosmic ? 'drop-shadow(0 0 8px var(--a1))' : 'none',
                   }}
                 />
-                <g
-                  style={{
-                    transformOrigin: '150px 150px',
-                    animation: 'secondSweep 60s linear infinite',
-                    animationPlayState: run ? 'running' : 'paused',
-                    opacity: run ? 0.55 : 0,
-                  }}
-                >
-                  <line x1="150" y1="150" x2="150" y2="34" stroke="var(--a2)" strokeWidth="1" strokeLinecap="round" />
-                </g>
-                <circle cx={hx} cy={hy} r="5" fill="var(--a2)" />
-                <circle cx={hx} cy={hy} r="2" fill="var(--bg)" />
+                {!isObsidian && (
+                  <g
+                    style={{
+                      transformOrigin: '150px 150px',
+                      animation: 'secondSweep 60s linear infinite',
+                      animationPlayState: run ? 'running' : 'paused',
+                      opacity: run ? 0.55 : 0,
+                    }}
+                  >
+                    <line x1="150" y1="150" x2="150" y2="34" stroke="var(--a2)" strokeWidth="1" strokeLinecap="round" />
+                  </g>
+                )}
+                {isObsidian ? (
+                  <circle cx={hx} cy={hy} r="4.5" fill="#0A0A0B" stroke="#FFFFFF" strokeWidth="2" />
+                ) : (
+                  <>
+                    <circle cx={hx} cy={hy} r="5" fill="var(--a2)" />
+                    <circle cx={hx} cy={hy} r="2" fill="var(--bg)" />
+                  </>
+                )}
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-8">
-                <span className="font-mono-ed text-[10px] uppercase font-bold tracking-wider" style={{ color: run ? 'var(--a1)' : 'var(--muted)' }}>
+                <span
+                  className="font-mono-ed text-[10px] uppercase font-medium"
+                  style={{
+                    color: isObsidian ? '#7A7A85' : run ? 'var(--a1)' : 'var(--muted)',
+                    letterSpacing: isObsidian ? '0.2em' : '0.08em',
+                  }}
+                >
                   {statusText}
                 </span>
                 <div
                   id="timer-clock"
                   dir="ltr"
                   role="timer"
-                  className="font-sans tabular-nums text-[50px] font-medium leading-none mt-1.5"
-                  style={{ color: 'var(--ink)' }}
+                  className={
+                    isObsidian
+                      ? 'tabular text-[56px] font-normal leading-none mt-2'
+                      : 'font-sans tabular-nums text-[50px] font-medium leading-none mt-1.5'
+                  }
+                  style={{
+                    color: isObsidian ? '#FFFFFF' : 'var(--ink)',
+                    fontFamily: isObsidian ? "'Cormorant Garamond', Georgia, serif" : undefined,
+                  }}
                 >
                   {fmtMMSS(clockSec)}
                 </div>
-                <span className="font-mono-ed text-[10.5px] font-medium mt-2 truncate max-w-[180px]" style={{ color: 'var(--muted)' }}>
-                  {hasActiveFocus ? `• ${activeTitle}` : isCountUp ? `${L.countUp} ∞` : `${mode}m`}
-                </span>
+                {isObsidian ? (
+                  <div className="mt-2.5 inline-flex items-center gap-1.5 max-w-[175px]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-white shrink-0" />
+                    <span className="text-[11px] font-normal truncate" style={{ color: '#8E8E98' }}>
+                      {hasActiveFocus ? activeTitle : lang === 'ar' ? 'تركيز حر' : 'Free Focus'}
+                    </span>
+                  </div>
+                ) : (
+                  <span className="font-mono-ed text-[10.5px] font-medium mt-2 truncate max-w-[180px]" style={{ color: 'var(--muted)' }}>
+                    {hasActiveFocus ? `• ${activeTitle}` : isCountUp ? `${L.countUp} ∞` : `${mode}m`}
+                  </span>
+                )}
               </div>
             </div>
             {renderControls()}

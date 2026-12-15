@@ -51,6 +51,7 @@ export function ImmersiveFocusOverlay({
 }) {
   const L = TXT[lang];
   const isLavender = theme === 'lavender';
+  const isObsidian = theme === 'obsidian';
   const isCountUp = mode === 'up';
   const clockSec = isCountUp ? elapsed : rem;
   const prog = isCountUp
@@ -253,72 +254,91 @@ export function ImmersiveFocusOverlay({
           </svg>
         </div>
 
-        {/* Frosted Glass Progress Ring & Ticking Timer */}
+        {/* Frosted Glass Progress Ring on Study Violet; Horology Ring on Obsidian */}
         <div
-          className={`relative w-[274px] h-[274px] rounded-full flex items-center justify-center backdrop-blur-md ${
-            isLavender ? 'bg-white/65' : 'bg-[#111113]/70'
+          className={`relative w-[274px] h-[274px] rounded-full flex items-center justify-center ${
+            isLavender ? 'backdrop-blur-md bg-white/65' : isObsidian ? '' : 'backdrop-blur-md bg-[#111113]/70'
           }`}
           style={{
+            background: isObsidian ? '#0A0A0B' : undefined,
             border: isLavender
               ? '1px solid rgba(109, 40, 217, 0.30)'
-              : '1px solid rgba(244, 162, 97, 0.28)',
+              : isObsidian
+                ? 'none'
+                : '1px solid rgba(244, 162, 97, 0.28)',
             boxShadow: isLavender
               ? '0 18px 48px rgba(109, 40, 217, 0.18), inset 0 1px 0 rgba(255,255,255,0.8)'
-              : '0 22px 54px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(245,240,230,0.08)',
+              : isObsidian
+                ? 'none'
+                : '0 22px 54px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(245,240,230,0.08)',
           }}
         >
           <svg viewBox="0 0 300 300" className="absolute inset-0 w-full h-full" aria-hidden="true">
             <defs>
               <linearGradient id="immersiveRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor={accent1} />
-                <stop offset="100%" stopColor={accent2} />
+                <stop offset="0%" stopColor={isObsidian ? '#FFFFFF' : accent1} />
+                <stop offset="100%" stopColor={isObsidian ? '#FFFFFF' : accent2} />
               </linearGradient>
             </defs>
-            {IMMERSIVE_TICKS.map((t) => (
-              <line
-                key={t.i}
-                x1={t.x1}
-                y1={t.y1}
-                x2={t.x2}
-                y2={t.y2}
-                stroke={inkCol}
-                strokeOpacity={t.major ? 0.38 : 0.16}
-                strokeWidth={t.major ? 1.5 : 1}
-                strokeLinecap="round"
-              />
-            ))}
+            {IMMERSIVE_TICKS.map((t) => {
+              const isCardinal = t.i % 15 === 0;
+              return (
+                <line
+                  key={t.i}
+                  x1={t.x1}
+                  y1={t.y1}
+                  x2={t.x2}
+                  y2={t.y2}
+                  stroke={isObsidian ? (isCardinal ? '#52525B' : '#2A2A2E') : inkCol}
+                  strokeOpacity={isObsidian ? 1 : t.major ? 0.38 : 0.16}
+                  strokeWidth={isCardinal && isObsidian ? 1.6 : t.major ? 1.5 : 1}
+                  strokeLinecap="round"
+                />
+              );
+            })}
             <circle
               cx="150"
               cy="150"
               r={RING_RADIUS}
               fill="none"
-              stroke={isLavender ? 'rgba(109,40,217,0.14)' : 'rgba(245, 240, 230, 0.10)'}
-              strokeWidth="4"
+              stroke={isObsidian ? '#1E1E22' : isLavender ? 'rgba(109,40,217,0.14)' : 'rgba(245, 240, 230, 0.10)'}
+              strokeWidth={isObsidian ? '1.3' : '4'}
             />
             <circle
               cx="150"
               cy="150"
               r={RING_RADIUS}
               fill="none"
-              stroke="url(#immersiveRingGrad)"
-              strokeWidth="5"
+              stroke={isObsidian ? '#FFFFFF' : 'url(#immersiveRingGrad)'}
+              strokeWidth={isObsidian ? '2.4' : '5'}
               strokeLinecap="round"
               strokeDasharray={RING_CIRC.toFixed(2)}
               strokeDashoffset={ringOffset}
               transform="rotate(-90 150 150)"
               style={{
                 transition: 'stroke-dashoffset 0.5s linear',
-                filter: `drop-shadow(0 0 10px ${isLavender ? 'rgba(109,40,217,0.45)' : 'rgba(224,109,83,0.6)'})`,
+                filter: isObsidian
+                  ? 'none'
+                  : `drop-shadow(0 0 10px ${isLavender ? 'rgba(109,40,217,0.45)' : 'rgba(224,109,83,0.6)'})`,
               }}
             />
-            <circle cx={headX} cy={headY} r="5.5" fill={accent2} />
-            <circle cx={headX} cy={headY} r="2.2" fill={isLavender ? '#FFFFFF' : '#111113'} />
+            {isObsidian ? (
+              <circle cx={headX} cy={headY} r="4.8" fill="#0A0A0B" stroke="#FFFFFF" strokeWidth="2.2" />
+            ) : (
+              <>
+                <circle cx={headX} cy={headY} r="5.5" fill={accent2} />
+                <circle cx={headX} cy={headY} r="2.2" fill={isLavender ? '#FFFFFF' : '#111113'} />
+              </>
+            )}
           </svg>
 
           <div className="relative z-10 flex flex-col items-center text-center px-6">
             <span
-              className="font-mono-ed text-[10px] uppercase font-bold tracking-widest mb-1"
-              style={{ color: accent1 }}
+              className="font-mono-ed text-[10px] uppercase font-medium mb-1.5"
+              style={{
+                color: isObsidian ? '#7A7A85' : accent1,
+                letterSpacing: isObsidian ? '0.2em' : '0.12em',
+              }}
             >
               {L.running}
             </span>
@@ -326,20 +346,34 @@ export function ImmersiveFocusOverlay({
               id="immersive-timer-clock"
               dir="ltr"
               role="timer"
-              className="font-sans tabular-nums font-medium tracking-tight leading-none"
+              className={
+                isObsidian
+                  ? 'tabular font-normal tracking-tight leading-none'
+                  : 'font-sans tabular-nums font-medium tracking-tight leading-none'
+              }
               style={{
-                fontSize: clockSec >= 3600 ? '42px' : '54px',
-                color: inkCol,
+                fontSize: isObsidian ? (clockSec >= 3600 ? '46px' : '58px') : clockSec >= 3600 ? '42px' : '54px',
+                color: isObsidian ? '#FFFFFF' : inkCol,
+                fontFamily: isObsidian ? "'Cormorant Garamond', Georgia, serif" : undefined,
               }}
             >
               {formatTimerClock(clockSec)}
             </div>
-            <div
-              className="mt-2 text-[11px] font-sans tabular-nums font-semibold tracking-wider"
-              style={{ color: mutedCol }}
-            >
-              {isCountUp ? `${L.countUp} ∞` : `${mode}m`}
-            </div>
+            {isObsidian ? (
+              <div className="mt-2.5 inline-flex items-center gap-1.5 max-w-[180px]">
+                <span className="w-1.5 h-1.5 rounded-full bg-white shrink-0" />
+                <span className="text-[11px] font-normal truncate" style={{ color: '#8E8E98' }}>
+                  {taskTitle || (lang === 'ar' ? 'تركيز حر' : 'Free Focus')}
+                </span>
+              </div>
+            ) : (
+              <div
+                className="mt-2 text-[11px] font-sans tabular-nums font-semibold tracking-wider"
+                style={{ color: mutedCol }}
+              >
+                {isCountUp ? `${L.countUp} ∞` : `${mode}m`}
+              </div>
+            )}
           </div>
         </div>
 
