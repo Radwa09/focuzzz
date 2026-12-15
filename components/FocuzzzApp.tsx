@@ -98,8 +98,9 @@ export function FocuzzzApp() {
   const [pendingAction, setPendingAction] = useState<null | 'lounge' | 'friends' | 'upload'>(null);
   const [pendingInvite, setPendingInvite] = useState<string | null>(null);
 
-  const [theme, setTheme] = useState<ThemeKey>('obsidian');
+  const [theme, setTheme] = useState<ThemeKey>('lavender');
   const [lang, setLang] = useState<LangKey>('ar');
+  const themeHydratedRef = useRef(false);
   const [tab, setTab] = useState<TabKey>('focus');
 
   // Timer state (timestamp-backed for sleep/background accuracy)
@@ -262,8 +263,9 @@ export function FocuzzzApp() {
 
   // 1. Hydrate theme/lang, parse ?invite=..., and subscribe to Supabase Auth
   useEffect(() => {
-    setTheme(loadStore<ThemeKey>('theme', 'obsidian'));
+    setTheme(loadStore<ThemeKey>('theme', 'lavender'));
     setLang(loadStore<LangKey>('lang', 'ar'));
+    themeHydratedRef.current = true;
 
     if (typeof window !== 'undefined') {
       const code = extractInviteCode(window.location.search);
@@ -313,6 +315,7 @@ export function FocuzzzApp() {
 
   // 3. Sync HTML attributes for theme & RTL/LTR
   useEffect(() => {
+    if (!themeHydratedRef.current) return;
     document.documentElement.dataset.theme = theme;
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';

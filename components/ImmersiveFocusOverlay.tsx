@@ -139,7 +139,7 @@ export function ImmersiveFocusOverlay({
     >
       {/* Full-Bleed Scenic Lavender Mountain Cabin Background */}
       <img
-        src="/timer-bg.jpg"
+        src="/timer-bg.png"
         alt=""
         aria-hidden="true"
         className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center"

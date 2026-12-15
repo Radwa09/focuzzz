@@ -1,5 +1,5 @@
-const CACHE_NAME = 'focuzzz-pwa-v4';
-const PRECACHE_URLS = ['/', '/manifest.json', '/logo.png', '/timer-bg.jpg', '/favicon.ico', '/icon.svg', '/icon-192.png', '/icon-512.png'];
+const CACHE_NAME = 'focuzzz-pwa-v5';
+const PRECACHE_URLS = ['/', '/manifest.json', '/logo.png', '/timer-bg.png', '/favicon.ico', '/icon.svg', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

@@ -498,11 +498,11 @@ export function FocusTab({
         <div className="relative -mx-4 px-4 pt-3 pb-5 mt-2 text-center overflow-hidden">
           {/* Scenic Lavender Mountain Cabin Ambient Full-Bleed Background */}
           <img
-            src="/timer-bg.jpg"
+            src="/timer-bg.png"
             alt=""
             aria-hidden="true"
             className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center"
-            style={{ opacity: isLavender ? 0.88 : 0.62 }}
+            style={{ opacity: isLavender ? 0.9 : 0.62 }}
           />
           {/* Smooth Top & Bottom Vignette Overlay blending seamlessly into active theme */}
           <div

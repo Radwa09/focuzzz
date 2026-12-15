@@ -26,8 +26,10 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
-  themeColor: '#111113',
+  themeColor: '#F3EEFF',
 };
+
+const THEME_INIT_SCRIPT = `(function(){try{var raw=localStorage.getItem('fz_pwa_theme');var t=raw?JSON.parse(raw):'lavender';if(t==='obsidian'||t==='cosmic'||t==='cafe'||t==='abyss'||t==='lavender'){document.documentElement.dataset.theme=t;}else{document.documentElement.dataset.theme='lavender';}}catch(e){document.documentElement.dataset.theme='lavender';}})();`;
 
 export default function RootLayout({
   children,
@@ -35,8 +37,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="ar" dir="rtl" data-theme="obsidian" suppressHydrationWarning>
+    <html lang="ar" dir="rtl" data-theme="lavender" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
