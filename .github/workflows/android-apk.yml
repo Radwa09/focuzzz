@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -51,3 +54,14 @@ jobs:
           name: Focuzzz-Android-APK
           path: Focuzzz.apk
           retention-days: 90
+
+      - name: Publish Focuzzz.apk to Latest GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Focuzzz Android APK (Latest)
+          body: |
+            Automated build of **Focuzzz.apk** pointing to https://focuzzz-web.vercel.app.
+            Download `Focuzzz.apk` directly below and install on Android.
+          files: Focuzzz.apk
+          make_latest: true
