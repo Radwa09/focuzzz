@@ -23,7 +23,7 @@
   --outer: #0a0a0b;
   --btn-shadow: 0 10px 28px rgba(224, 109, 83, 0.3);
   --brand-zzz: #7c3aed;
-  --clock-font: 'Inter', 'Cairo', 'IBM Plex Sans Arabic', sans-serif;
+  --clock-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 }
 
 [data-theme='lavender'] {
@@ -128,13 +128,13 @@ body {
   background-color: var(--bg);
   background: radial-gradient(circle at 50% -10%, var(--bg2) 0%, var(--outer) 68%);
   color: var(--ink);
-  font-family: 'Inter', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
 [dir='rtl'] body,
 [dir='rtl'] {
-  font-family: 'Cairo', 'IBM Plex Sans Arabic', 'Inter', system-ui, sans-serif;
+  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Tahoma, Arial, sans-serif;
 }
 
 [dir='rtl'] * {
@@ -142,30 +142,46 @@ body {
 }
 
 .font-ed {
-  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-family: Georgia, 'Times New Roman', serif;
 }
 [dir='rtl'] .font-ed {
-  font-family: 'Cairo', 'IBM Plex Sans Arabic', sans-serif;
+  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Tahoma, Arial, sans-serif;
 }
 .font-fun {
-  font-family: 'Fredoka', 'Cairo', 'Baloo Bhaijaan 2', sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 }
 .font-mono-ed {
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 .tabular {
   font-variant-numeric: tabular-nums;
 }
 
-/* Safe-area utilities for Android / iOS status bars & home indicators */
+/* Full 4-side Safe-Area utilities for Android gesture bars, notches, and Dynamic Island */
 .pt-safe {
-  padding-top: max(env(safe-area-inset-top, 28px), 28px);
+  padding-top: max(env(safe-area-inset-top, 24px), 24px);
 }
 .pb-safe {
   padding-bottom: max(env(safe-area-inset-bottom, 16px), 16px);
 }
+.px-safe {
+  padding-left: max(env(safe-area-inset-left, 16px), 16px);
+  padding-right: max(env(safe-area-inset-right, 16px), 16px);
+}
+.pb-nav-scroll {
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 16px));
+}
+.bottom-nav-safe {
+  bottom: max(env(safe-area-inset-bottom, 12px), 12px);
+  left: max(env(safe-area-inset-left, 12px), 12px);
+  right: max(env(safe-area-inset-right, 12px), 12px);
+}
 .top-safe-banner {
-  top: calc(max(env(safe-area-inset-top, 28px), 28px) + 8px);
+  top: calc(max(env(safe-area-inset-top, 24px), 24px) + 8px);
+}
+.dial-fluid {
+  width: clamp(220px, 66vw, 256px);
+  height: clamp(220px, 66vw, 256px);
 }
 @media (min-width: 768px) {
   .pt-safe {
@@ -174,8 +190,21 @@ body {
   .pb-safe {
     padding-bottom: 16px;
   }
+  .px-safe {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .bottom-nav-safe {
+    bottom: 12px;
+    left: 12px;
+    right: 12px;
+  }
   .top-safe-banner {
     top: 44px;
+  }
+  .dial-fluid {
+    width: 256px;
+    height: 256px;
   }
 }
 

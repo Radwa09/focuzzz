@@ -1,8 +1,12 @@
 'use client';
 
+import { Capacitor } from '@capacitor/core';
+import { LocalNotifications } from '@capacitor/local-notifications';
 import { TimerMode } from '@/types/focuzzz';
 
 const TIMER_STORAGE_KEY = 'focuzzz_active_timer_v2';
+const COMPLETION_NOTIF_ID = 1001;
+const REMINDER_NOTIF_ID = 1002;
 
 export interface PersistedTimerState {
   mode: TimerMode;
@@ -203,7 +207,18 @@ export function playCozyChime(): void {
 }
 
 export async function requestNotificationPermission(): Promise<boolean> {
-  if (typeof window === 'undefined' || !('Notification' in window)) return false;
+  if (typeof window === 'undefined') return false;
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const check = await LocalNotifications.checkPermissions();
+      if (check.display === 'granted') return true;
+      const req = await LocalNotifications.requestPermissions();
+      return req.display === 'granted';
+    } catch {
+      return false;
+    }
+  }
+  if (!('Notification' in window)) return false;
   if (Notification.permission === 'granted') return true;
   if (Notification.permission === 'denied') return false;
   try {
@@ -215,15 +230,79 @@ export async function requestNotificationPermission(): Promise<boolean> {
 }
 
 /**
- * Dispatch a local notification via the active Service Worker (works in background/Android PWA)
- * with graceful fallback to standard Notification API.
+ * Schedule an exact OS-level background notification for countdown completion
+ * via @capacitor/local-notifications (fires reliably even when locked/backgrounded).
+ */
+export async function scheduleSessionCompletionNotification(
+  fireAtMs: number,
+  title: string,
+  body: string
+): Promise<void> {
+  if (typeof window === 'undefined' || fireAtMs <= Date.now()) return;
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    const granted = await requestNotificationPermission();
+    if (!granted) return;
+    await LocalNotifications.cancel({ notifications: [{ id: COMPLETION_NOTIF_ID }] }).catch(() => {});
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          id: COMPLETION_NOTIF_ID,
+          title,
+          body,
+          schedule: { at: new Date(fireAtMs), allowWhileIdle: true },
+          sound: undefined,
+          smallIcon: 'ic_launcher',
+        },
+      ],
+    });
+  } catch {
+    // Graceful fallback if OS restricts exact alarms
+  }
+}
+
+export async function cancelSessionCompletionNotification(): Promise<void> {
+  if (typeof window === 'undefined' || !Capacitor.isNativePlatform()) return;
+  try {
+    await LocalNotifications.cancel({ notifications: [{ id: COMPLETION_NOTIF_ID }] });
+  } catch {
+    // Ignore
+  }
+}
+
+/**
+ * Dispatch an immediate local notification via Capacitor LocalNotifications (on Android APK)
+ * or Service Worker / Web Notification API (on browser/PWA).
  */
 export async function dispatchFocusNotification(
   title: string,
   body: string,
   options?: { tag?: string; urgent?: boolean }
 ): Promise<void> {
-  if (typeof window === 'undefined' || !('Notification' in window)) return;
+  if (typeof window === 'undefined') return;
+
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const check = await LocalNotifications.checkPermissions();
+      if (check.display !== 'granted') return;
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id: options?.tag === 'focuzzz-complete' ? COMPLETION_NOTIF_ID : REMINDER_NOTIF_ID,
+            title,
+            body,
+            schedule: { at: new Date(Date.now() + 250) },
+            smallIcon: 'ic_launcher',
+          },
+        ],
+      });
+      return;
+    } catch {
+      // Fall through to web notification fallback
+    }
+  }
+
+  if (!('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
 
   const tag = options?.tag || 'focuzzz-focus';

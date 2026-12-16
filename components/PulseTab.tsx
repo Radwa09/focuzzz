@@ -72,6 +72,7 @@ export function PulseTab({
     ['hideRank', L.t2, L.d2],
     ['studyBuddy', L.t3, L.d3],
     ['autoMuteChat', L.t4, L.d4],
+    ['strictFocusLock', L.t5, L.d5],
   ];
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {

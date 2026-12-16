@@ -32,7 +32,7 @@ jobs:
       - name: Sync Capacitor Android assets & verify live Vercel URL
         run: |
           mkdir -p android/app/src/main/assets/public
-          npx cap copy android || true
+          npx cap sync android || npx cap copy android || true
           cp capacitor.config.json android/app/src/main/assets/capacitor.config.json
           grep -q "https://focuzzz-web.vercel.app" android/app/src/main/assets/capacitor.config.json
           cat android/app/src/main/assets/capacitor.config.json

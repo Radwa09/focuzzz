@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { App as CapApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { User } from '@supabase/supabase-js';
 import { ALL_LESSONS, extractYouTubeId } from '@/data/courses';
 import { TXT } from '@/data/i18n';
@@ -48,6 +50,7 @@ import {
   PersistedTimerState,
   WakeLockController,
   acquireScreenWakeLock,
+  cancelSessionCompletionNotification,
   clearPersistedTimer,
   computeTimerSnapshot,
   dispatchFocusNotification,
@@ -55,6 +58,7 @@ import {
   playCozyChime,
   requestNotificationPermission,
   savePersistedTimer,
+  scheduleSessionCompletionNotification,
 } from '@/lib/focusEngine';
 import { loadStore, saveStore } from '@/lib/storage';
 import { PATHLY_APP_ORIGIN, getSupabaseClient } from '@/lib/supabase';
@@ -180,6 +184,7 @@ export function FocuzzzApp() {
     hideRank: false,
     studyBuddy: false,
     autoMuteChat: true,
+    strictFocusLock: false,
   });
 
   // Modals & Toasts
@@ -197,8 +202,10 @@ export function FocuzzzApp() {
   const loggedRoomJoinRef = useRef<string | null>(null);
   const runRef = useRef(run);
   const autoMuteRef = useRef(privacy.autoMuteChat);
+  const strictFocusLockRef = useRef(privacy.strictFocusLock);
   runRef.current = run;
   autoMuteRef.current = privacy.autoMuteChat;
+  strictFocusLockRef.current = privacy.strictFocusLock;
 
   const isGuest = !supaUser;
   const L = TXT[lang];
@@ -223,6 +230,9 @@ export function FocuzzzApp() {
   const openSignInForm = () => {
     setAuthGateOpen(false);
     setAuthInitialView('form');
+    try {
+      window.localStorage.removeItem('focuzzz_guest_mode');
+    } catch { }
     setAuth('login');
   };
 
@@ -290,7 +300,7 @@ export function FocuzzzApp() {
     setLiveSkills(pathlyData.skills);
   };
 
-  // Synchronously adopt <head> script's authoritative theme + lang BEFORE browser paint (zero RTL->LTR or orb flash)
+  // Synchronously adopt <head> script's authoritative theme + lang + persistent Guest Mode BEFORE browser paint
   useLayoutEffect(() => {
     const domTheme = document.documentElement.dataset.theme as ThemeKey | undefined;
     if (
@@ -308,6 +318,24 @@ export function FocuzzzApp() {
     setLang(resolvedLang);
     document.documentElement.lang = resolvedLang;
     document.documentElement.dir = resolvedLang === 'ar' ? 'rtl' : 'ltr';
+
+    // Persistent Guest Mode: never kick guest users back to Sign-In on reload/lock/offline
+    try {
+      if (window.localStorage.getItem('focuzzz_guest_mode') === 'true') {
+        setAuth('app');
+      }
+    } catch { }
+
+    // Restore persisted privacy/focus settings (Strict Focus Lock defaults to OFF)
+    const savedPrivacy = loadStore<Partial<PrivacySettings> | null>('privacy_settings', null);
+    if (savedPrivacy) {
+      setPrivacy((prev) => ({
+        ...prev,
+        ...savedPrivacy,
+        strictFocusLock: Boolean(savedPrivacy.strictFocusLock),
+      }));
+    }
+
     themeHydratedRef.current = true;
     setClientReady(true);
   }, []);
@@ -463,25 +491,39 @@ export function FocuzzzApp() {
       },
     });
 
+    // Battery-friendly background sync: pause polling completely while hidden; sync once on visibilitychange
+    let pollId: ReturnType<typeof setInterval> | null = null;
+    const startPoll = () => {
+      if (pollId) return;
+      pollId = setInterval(() => {
+        if (!document.hidden) refreshAll(false);
+      }, 15_000);
+    };
+    const stopPoll = () => {
+      if (pollId) {
+        clearInterval(pollId);
+        pollId = null;
+      }
+    };
+
     const onVis = () => {
-      if (document.visibilityState === 'visible') refreshAll(false);
+      if (document.hidden) {
+        stopPoll();
+      } else {
+        refreshAll(false);
+        startPoll();
+      }
     };
     const onWinFocus = () => refreshAll(false);
 
-    // Lightweight 10-second smart background poll while visible (works even without ALTER PUBLICATION)
-    const pollId = setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        refreshAll(false);
-      }
-    }, 10_000);
-
+    if (!document.hidden) startPoll();
     document.addEventListener('visibilitychange', onVis);
     window.addEventListener('focus', onWinFocus);
 
     return () => {
       unsub();
       unsubReqs();
-      clearInterval(pollId);
+      stopPoll();
       document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('focus', onWinFocus);
     };
@@ -615,11 +657,12 @@ export function FocuzzzApp() {
     const nextTaskId = overrides?.taskId !== undefined ? overrides.taskId : activeTaskId;
     const nextSkill = overrides?.skill !== undefined ? overrides.skill : activeSkill;
 
+    const now = Date.now();
     commitTimerState({
       mode: nextMode,
       run: true,
       stopped: false,
-      startTime: Date.now(),
+      startTime: now,
       pausedElapsedMs: nextPausedMs,
       targetDurationMs: nextTargetMs,
       activeTaskId: nextTaskId,
@@ -627,11 +670,24 @@ export function FocuzzzApp() {
       interruptions: reset ? 0 : cur.interruptions,
       wasInterrupted: reset ? false : cur.wasInterrupted,
     });
+
+    // Schedule native OS-level background completion notification for countdown sessions
+    if (nextTargetMs !== null) {
+      const remainingMs = Math.max(1000, nextTargetMs - nextPausedMs);
+      scheduleSessionCompletionNotification(
+        now + remainingMs,
+        TXT[lang].sessionCompleteTitle,
+        TXT[lang].sessionCompleteBody
+      ).catch(() => {});
+    } else {
+      cancelSessionCompletionNotification().catch(() => {});
+    }
   };
 
   const pauseActiveTimer = () => {
     const cur = timerStateRef.current;
     if (!cur.run) return;
+    cancelSessionCompletionNotification().catch(() => {});
     const snap = computeTimerSnapshot(cur, Date.now());
     commitTimerState({
       ...cur,
@@ -644,6 +700,7 @@ export function FocuzzzApp() {
 
   const resetActiveTimer = (nextMode: TimerMode = mode) => {
     finishingRef.current = false;
+    cancelSessionCompletionNotification().catch(() => {});
     clearPersistedTimer();
     const targetMs = nextMode === 'up' ? null : nextMode * 60_000;
     timerStateRef.current = {
@@ -699,7 +756,7 @@ export function FocuzzzApp() {
     };
   }, []);
 
-  // Timestamp-based ticking (never drifts or freezes when phone sleeps)
+  // Battery-friendly 1000ms timestamp-delta ticker (pauses UI interval completely while document.hidden)
   useEffect(() => {
     if (auth !== 'app') return;
 
@@ -712,6 +769,7 @@ export function FocuzzzApp() {
 
       if (snap.finished && !finishingRef.current) {
         finishingRef.current = true;
+        cancelSessionCompletionNotification().catch(() => {});
         commitTimerState({
           ...cur,
           run: false,
@@ -731,57 +789,92 @@ export function FocuzzzApp() {
       }
     };
 
-    const tickId = setInterval(() => tickFromClock(false), 250);
-    const peerId = setInterval(() => {
-      setLivePeers((prev) => prev.map((p) => (p.status === 'studying' ? { ...p, elapsedSec: p.elapsedSec + 1 } : p)));
-    }, 1000);
+    let tickId: ReturnType<typeof setInterval> | null = null;
+    const startTicker = () => {
+      if (tickId) return;
+      tickId = setInterval(() => {
+        if (document.hidden) return;
+        tickFromClock(false);
+        setLivePeers((prev) =>
+          prev.length > 0 ? prev.map((p) => (p.status === 'studying' ? { ...p, elapsedSec: p.elapsedSec + 1 } : p)) : prev
+        );
+      }, 1000);
+    };
+    const stopTicker = () => {
+      if (tickId) {
+        clearInterval(tickId);
+        tickId = null;
+      }
+    };
+
+    const handleBackgrounded = () => {
+      stopTicker();
+      const cur = timerStateRef.current;
+      // Optional Strict Focus Lock (OFF by default): only remind/log if user opted in
+      if (cur.run && strictFocusLockRef.current) {
+        const updated: PersistedTimerState = {
+          ...cur,
+          interruptions: cur.interruptions + 1,
+          wasInterrupted: true,
+        };
+        timerStateRef.current = updated;
+        savePersistedTimer(updated);
+        setInterruptions(updated.interruptions);
+        dispatchFocusNotification(TXT[lang].returnToStudyTitle, TXT[lang].returnToStudyBody, {
+          tag: 'focuzzz-return',
+          urgent: true,
+        });
+      }
+    };
+
+    const handleForegrounded = () => {
+      tickFromClock(true);
+      startTicker();
+      const cur = timerStateRef.current;
+      if (cur.run && keepAwake && !wakeLockRef.current) {
+        acquireScreenWakeLock().then((ctrl) => {
+          if (ctrl) {
+            wakeLockRef.current = ctrl;
+            setWakeLockActive(true);
+          }
+        });
+      }
+    };
 
     const handleVisibilityChange = () => {
-      const cur = timerStateRef.current;
-      if (document.visibilityState === 'hidden') {
-        if (cur.run) {
-          // Strict interruption logging + urgent Android/PWA notification
-          const updated: PersistedTimerState = {
-            ...cur,
-            interruptions: cur.interruptions + 1,
-            wasInterrupted: true,
-          };
-          timerStateRef.current = updated;
-          savePersistedTimer(updated);
-          setInterruptions(updated.interruptions);
-          dispatchFocusNotification(TXT[lang].returnToStudyTitle, TXT[lang].returnToStudyBody, {
-            tag: 'focuzzz-return',
-            urgent: true,
-          });
-        }
-      } else if (document.visibilityState === 'visible') {
-        tickFromClock(true);
-        if (cur.run && keepAwake && !wakeLockRef.current) {
-          acquireScreenWakeLock().then((ctrl) => {
-            if (ctrl) {
-              wakeLockRef.current = ctrl;
-              setWakeLockActive(true);
-            }
-          });
-        }
-      }
+      if (document.hidden) handleBackgrounded();
+      else handleForegrounded();
     };
 
     const handleWindowFocus = () => {
       tickFromClock(true);
     };
 
+    if (!document.hidden) startTicker();
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('focus', handleWindowFocus);
+
+    // Native Android/Capacitor appStateChange hook for reliable background/foreground detection
+    let capListenerHandle: { remove: () => Promise<void> } | null = null;
+    if (Capacitor.isNativePlatform()) {
+      CapApp.addListener('appStateChange', ({ isActive }) => {
+        if (!isActive) handleBackgrounded();
+        else handleForegrounded();
+      })
+        .then((h) => {
+          capListenerHandle = h;
+        })
+        .catch(() => {});
+    }
 
     // Immediate catch-up check on mount/effect start
     tickFromClock(true);
 
     return () => {
-      clearInterval(tickId);
-      clearInterval(peerId);
+      stopTicker();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('focus', handleWindowFocus);
+      capListenerHandle?.remove().catch(() => {});
     };
   }, [auth, lang, keepAwake]);
 
@@ -915,6 +1008,9 @@ export function FocuzzzApp() {
   };
 
   const handleAuthSuccess = (user: User, name?: string) => {
+    try {
+      window.localStorage.removeItem('focuzzz_guest_mode');
+    } catch { }
     setSupaUser(user);
     if (name) setUserName(name);
     setAuth('app');
@@ -1026,13 +1122,18 @@ export function FocuzzzApp() {
               onOpenThemeSheet={() => setThemeSheetOpen(true)}
               onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
               onAuthSuccess={handleAuthSuccess}
-              onContinueGuest={() => setAuth('app')}
+              onContinueGuest={() => {
+                try {
+                  window.localStorage.setItem('focuzzz_guest_mode', 'true');
+                } catch { }
+                setAuth('app');
+              }}
               onOpenWebsite={openPathlyWebsite}
             />
           </div>
         ) : (
           <>
-            <main className="flex-1 px-4 pt-safe pb-32 overflow-y-auto no-scrollbar">
+            <main className="flex-1 px-safe pt-safe pb-nav-scroll overflow-y-auto no-scrollbar">
               {tab === 'focus' && (
                 <FocusTab
                   lang={lang}
@@ -1292,12 +1393,21 @@ export function FocuzzzApp() {
                   onUpdateAvatar={handleUpdateAvatar}
                   onUploadAvatarFile={handleUploadAvatarFile}
                   onRequireAuthForPhoto={() => setAuthGateOpen(true)}
-                  onTogglePrivacy={(k) => setPrivacy((p) => ({ ...p, [k]: !p[k] }))}
+                  onTogglePrivacy={(k) =>
+                    setPrivacy((p) => {
+                      const next = { ...p, [k]: !p[k] };
+                      saveStore('privacy_settings', next);
+                      return next;
+                    })
+                  }
                   onOpenFriends={() => requireAuth('friends', () => setFriendsModalOpen(true))}
                   onOpenThemeSheet={() => setThemeSheetOpen(true)}
                   onPickLang={setLang}
                   onSignOut={async () => {
                     resetActiveTimer('up');
+                    try {
+                      window.localStorage.removeItem('focuzzz_guest_mode');
+                    } catch { }
                     if (supaUser) {
                       await signOutUser();
                       setSupaUser(null);
@@ -1332,7 +1442,7 @@ export function FocuzzzApp() {
             {!run && (
             <nav
               aria-label="Primary"
-              className="absolute bottom-3 left-3 right-3 z-30 p-1.5 rounded-[22px] flex items-center gap-1"
+              className="absolute bottom-nav-safe z-30 p-1.5 rounded-[22px] flex items-center gap-1"
               style={{
                 background: 'var(--surface)',
                 border: '1px solid var(--line-strong)',

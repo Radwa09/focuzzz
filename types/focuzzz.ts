@@ -184,6 +184,7 @@ export interface PrivacySettings {
   hideRank: boolean;
   studyBuddy: boolean;
   autoMuteChat: boolean;
+  strictFocusLock: boolean;
 }
 
 export interface SessionReceipt {

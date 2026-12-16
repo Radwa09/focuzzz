@@ -185,7 +185,7 @@ export function Modals({
           id="theme-studio-sheet"
           role="dialog"
           aria-modal="true"
-          className="relative z-10 w-full rounded-t-3xl p-5 pb-7"
+          className="relative z-10 w-full rounded-t-3xl p-5 pb-safe"
           style={{ background: 'var(--surface)', border: '1px solid var(--line-strong)', animation: 'sheetUp .28s ease both' }}
         >
           <div className="flex items-center justify-between gap-2">

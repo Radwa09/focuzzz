@@ -545,8 +545,8 @@ export function FocusTab({
             <div
               className={
                 isLavender
-                  ? 'relative w-[256px] h-[256px] mx-auto rounded-full backdrop-blur-md bg-white/65'
-                  : 'relative w-[256px] h-[256px] mx-auto rounded-full'
+                  ? 'relative dial-fluid mx-auto rounded-full backdrop-blur-md bg-white/65'
+                  : 'relative dial-fluid mx-auto rounded-full'
               }
               style={
                 isLavender
@@ -557,21 +557,11 @@ export function FocusTab({
                     }
                   : isObsidian
                     ? { background: '#0A0A0B' }
-                    : undefined
+                    : isCosmic
+                      ? { boxShadow: '0 0 36px var(--halo)' }
+                      : undefined
               }
             >
-              {isCosmic && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -inset-6 rounded-full"
-                  style={{
-                    background: 'conic-gradient(from 0deg, var(--a1), var(--a2), transparent, var(--a1))',
-                    filter: 'blur(36px)',
-                    opacity: run ? 0.52 : 0.2,
-                    animation: 'spinSlow 26s linear infinite',
-                  }}
-                />
-              )}
               {run && !isObsidian && (
                 <div
                   aria-hidden="true"
