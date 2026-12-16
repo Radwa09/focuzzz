@@ -3,6 +3,12 @@
 import React, { useEffect, useState } from 'react';
 import { TXT } from '@/data/i18n';
 import { AVATAR_PRESETS } from '@/data/rooms';
+import {
+  NotifPermState,
+  getNotificationPermissionStatus,
+  requestNotificationPermission,
+  sendTestFocusNotification,
+} from '@/lib/focusEngine';
 import { ComputedFocusStats } from '@/lib/focuzzzBackend';
 import { LangKey, PrivacySettings } from '@/types/focuzzz';
 import { AdminMonitor } from './AdminMonitor';
@@ -55,10 +61,48 @@ export function PulseTab({
   const ar = lang === 'ar';
   const [urlInput, setUrlInput] = useState(photoUrl || '');
   const [uploading, setUploading] = useState(false);
+  const [notifStatus, setNotifStatus] = useState<NotifPermState>('prompt');
+  const [notifNotice, setNotifNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setUrlInput(photoUrl || '');
   }, [photoUrl]);
+
+  useEffect(() => {
+    getNotificationPermissionStatus().then(setNotifStatus);
+  }, []);
+
+  const handleEnableNotif = async () => {
+    setNotifNotice(null);
+    const ok = await requestNotificationPermission();
+    const next = await getNotificationPermissionStatus();
+    setNotifStatus(next);
+    setNotifNotice(
+      ok
+        ? lang === 'ar'
+          ? 'تم تفعيل الإشعارات بنجاح ✨'
+          : 'Notifications enabled ✨'
+        : lang === 'ar'
+          ? 'تم رفض الإذن — فعّل الإشعارات من إعدادات الجهاز.'
+          : 'Permission denied — enable notifications in device Settings.'
+    );
+  };
+
+  const handleTestNotif = async () => {
+    setNotifNotice(null);
+    const ok = await sendTestFocusNotification(lang);
+    const next = await getNotificationPermissionStatus();
+    setNotifStatus(next);
+    setNotifNotice(
+      ok
+        ? lang === 'ar'
+          ? 'تم إرسال إشعار تجريبي 🔔'
+          : 'Test notification sent 🔔'
+        : lang === 'ar'
+          ? 'يرجى السماح بالإشعارات أولاً.'
+          : 'Please allow notifications first.'
+    );
+  };
 
   const max = Math.max(4, ...stats.weekHours);
   const hrs = Math.floor(stats.todayMinutes / 60);
@@ -351,6 +395,68 @@ export function PulseTab({
           <div>· {L.note1}</div>
           <div>· {L.note2}</div>
         </div>
+      </section>
+
+      {/* Background Timer Notifications (Android Channel + Permission Status + Test) */}
+      <section className="card-panel mt-4 p-4 rounded-2xl">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="font-ed text-xl font-semibold m-0">
+              {lang === 'ar' ? 'الإشعارات والتنبيهات' : 'Notifications'}
+            </h2>
+            <p className="text-xs mt-0.5 mb-0" style={{ color: 'var(--muted)' }}>
+              {lang === 'ar'
+                ? 'تنبيهات انتهاء المؤقت حتى عند قفل الشاشة'
+                : 'Timer completion alerts even when screen is locked'}
+            </p>
+          </div>
+          <span
+            className="text-[10.5px] px-2.5 py-1 rounded-full font-bold uppercase shrink-0"
+            style={{
+              background: notifStatus === 'granted' ? 'var(--soft)' : 'var(--surface-2)',
+              color: notifStatus === 'granted' ? 'var(--a2)' : 'var(--muted)',
+              border: `1px solid ${notifStatus === 'granted' ? 'var(--a1)' : 'var(--line)'}`,
+            }}
+          >
+            {notifStatus === 'granted'
+              ? lang === 'ar'
+                ? 'مفعّلة ✓'
+                : 'Granted ✓'
+              : notifStatus === 'denied'
+                ? lang === 'ar'
+                  ? 'مرفوضة'
+                  : 'Denied'
+                : lang === 'ar'
+                  ? 'غير مفعّلة'
+                  : 'Prompt'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 mt-3">
+          <button
+            type="button"
+            id="enable-notifications-btn"
+            onClick={handleEnableNotif}
+            className="primary-btn h-9 rounded-xl text-xs font-bold cursor-pointer"
+          >
+            {lang === 'ar' ? 'تفعيل الإشعارات' : 'Enable Notifications'}
+          </button>
+          <button
+            type="button"
+            id="test-notifications-btn"
+            onClick={handleTestNotif}
+            className="card-panel press h-9 rounded-xl text-xs font-semibold cursor-pointer"
+            style={{ color: 'var(--ink)', borderColor: 'var(--line-strong)' }}
+          >
+            🔔 {lang === 'ar' ? 'إشعار تجريبي' : 'Test Notification'}
+          </button>
+        </div>
+
+        {notifNotice && (
+          <div className="mt-2 text-[11px] font-medium" style={{ color: 'var(--a2)' }}>
+            {notifNotice}
+          </div>
+        )}
       </section>
 
       {/* Theme Studio & Language */}

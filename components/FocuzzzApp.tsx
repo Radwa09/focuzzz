@@ -55,6 +55,7 @@ import {
   clearPersistedTimer,
   computeTimerSnapshot,
   dispatchFocusNotification,
+  ensureNotificationChannel,
   loadPersistedTimer,
   playCozyChime,
   requestNotificationPermission,
@@ -336,6 +337,12 @@ export function FocuzzzApp() {
         ...savedPrivacy,
         strictFocusLock: Boolean(savedPrivacy.strictFocusLock),
       }));
+    }
+
+    // Mark native Capacitor platform for precise safe-area styling & create Android notification channel
+    if (Capacitor.isNativePlatform()) {
+      document.documentElement.classList.add('capacitor-native');
+      ensureNotificationChannel().catch(() => {});
     }
 
     themeHydratedRef.current = true;

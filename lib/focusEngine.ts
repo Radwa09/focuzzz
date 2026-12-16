@@ -5,8 +5,54 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import { TimerMode } from '@/types/focuzzz';
 
 const TIMER_STORAGE_KEY = 'focuzzz_active_timer_v2';
+const FOCUZZZ_CHANNEL_ID = 'focuzzz-timer';
 const COMPLETION_NOTIF_ID = 1001;
 const REMINDER_NOTIF_ID = 1002;
+const TEST_NOTIF_ID = 1003;
+
+let channelCreated = false;
+
+export type NotifPermState = 'granted' | 'denied' | 'prompt';
+
+/**
+ * Create a high-importance Android notification channel on startup so Android 8+
+ * displays heads-up notifications with sound and vibration.
+ */
+export async function ensureNotificationChannel(): Promise<void> {
+  if (typeof window === 'undefined' || !Capacitor.isNativePlatform() || channelCreated) return;
+  try {
+    await LocalNotifications.createChannel({
+      id: FOCUZZZ_CHANNEL_ID,
+      name: 'Focuzzz Focus Timer',
+      description: 'Focus session completions and study reminders',
+      importance: 5,
+      visibility: 1,
+      sound: 'default',
+      vibration: true,
+    });
+    channelCreated = true;
+  } catch {
+    // Channel may already exist or platform doesn't support channels
+  }
+}
+
+export async function getNotificationPermissionStatus(): Promise<NotifPermState> {
+  if (typeof window === 'undefined') return 'prompt';
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const res = await LocalNotifications.checkPermissions();
+      if (res.display === 'granted') return 'granted';
+      if (res.display === 'denied') return 'denied';
+      return 'prompt';
+    } catch {
+      return 'prompt';
+    }
+  }
+  if (!('Notification' in window)) return 'denied';
+  if (Notification.permission === 'granted') return 'granted';
+  if (Notification.permission === 'denied') return 'denied';
+  return 'prompt';
+}
 
 export interface PersistedTimerState {
   mode: TimerMode;
@@ -210,6 +256,7 @@ export async function requestNotificationPermission(): Promise<boolean> {
   if (typeof window === 'undefined') return false;
   if (Capacitor.isNativePlatform()) {
     try {
+      await ensureNotificationChannel();
       const check = await LocalNotifications.checkPermissions();
       if (check.display === 'granted') return true;
       const req = await LocalNotifications.requestPermissions();
@@ -241,6 +288,7 @@ export async function scheduleSessionCompletionNotification(
   if (typeof window === 'undefined' || fireAtMs <= Date.now()) return;
   if (!Capacitor.isNativePlatform()) return;
   try {
+    await ensureNotificationChannel();
     const granted = await requestNotificationPermission();
     if (!granted) return;
     await LocalNotifications.cancel({ notifications: [{ id: COMPLETION_NOTIF_ID }] }).catch(() => {});
@@ -248,10 +296,11 @@ export async function scheduleSessionCompletionNotification(
       notifications: [
         {
           id: COMPLETION_NOTIF_ID,
+          channelId: FOCUZZZ_CHANNEL_ID,
           title,
           body,
           schedule: { at: new Date(fireAtMs), allowWhileIdle: true },
-          sound: undefined,
+          sound: 'default',
           smallIcon: 'ic_launcher',
         },
       ],
@@ -270,6 +319,41 @@ export async function cancelSessionCompletionNotification(): Promise<void> {
   }
 }
 
+export async function sendTestFocusNotification(lang: 'ar' | 'en'): Promise<boolean> {
+  const granted = await requestNotificationPermission();
+  if (!granted) return false;
+  const title = lang === 'ar' ? 'إشعارات Focuzzz مفعّلة 🔔' : 'Focuzzz Notifications Active 🔔';
+  const body =
+    lang === 'ar'
+      ? 'رائع! ستصلك تنبيهات المؤقت حتى عند قفل الشاشة.'
+      : 'Awesome! Timer completion alerts will fire even when your screen is locked.';
+
+  if (Capacitor.isNativePlatform()) {
+    try {
+      await ensureNotificationChannel();
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id: TEST_NOTIF_ID,
+            channelId: FOCUZZZ_CHANNEL_ID,
+            title,
+            body,
+            schedule: { at: new Date(Date.now() + 500), allowWhileIdle: true },
+            sound: 'default',
+            smallIcon: 'ic_launcher',
+          },
+        ],
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  await dispatchFocusNotification(title, body, { tag: 'focuzzz-test', urgent: false });
+  return true;
+}
+
 /**
  * Dispatch an immediate local notification via Capacitor LocalNotifications (on Android APK)
  * or Service Worker / Web Notification API (on browser/PWA).
@@ -283,15 +367,18 @@ export async function dispatchFocusNotification(
 
   if (Capacitor.isNativePlatform()) {
     try {
+      await ensureNotificationChannel();
       const check = await LocalNotifications.checkPermissions();
       if (check.display !== 'granted') return;
       await LocalNotifications.schedule({
         notifications: [
           {
             id: options?.tag === 'focuzzz-complete' ? COMPLETION_NOTIF_ID : REMINDER_NOTIF_ID,
+            channelId: FOCUZZZ_CHANNEL_ID,
             title,
             body,
-            schedule: { at: new Date(Date.now() + 250) },
+            schedule: { at: new Date(Date.now() + 250), allowWhileIdle: true },
+            sound: 'default',
             smallIcon: 'ic_launcher',
           },
         ],
