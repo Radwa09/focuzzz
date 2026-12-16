@@ -31,6 +31,7 @@ export function Modals({
   myFriendCode,
   onCloseAll,
   onShareReceipt,
+  onStartBreak,
   onPickTheme,
   onPublishCourse,
   onAddFriendByHandle,
@@ -57,6 +58,7 @@ export function Modals({
   myFriendCode: string;
   onCloseAll: () => void;
   onShareReceipt: () => void;
+  onStartBreak: (minutes: 5 | 15) => void;
   onPickTheme: (t: ThemeKey) => void;
   onPublishCourse: (c: CommunityCourse) => void;
   onAddFriendByHandle: (query: string) => void;
@@ -73,6 +75,7 @@ export function Modals({
   const [ucCat, setUcCat] = useState('Data Eng');
   const [ucUrl, setUcUrl] = useState('');
   const [ucRes, setUcRes] = useState('');
+  const [ucError, setUcError] = useState<string | null>(null);
   const [ucPublic, setUcPublic] = useState(true);
   const [roomSearch, setRoomSearch] = useState('');
   const [inviteCode, setInviteCode] = useState('');
@@ -84,11 +87,39 @@ export function Modals({
     !!receipt || themeSheetOpen || uploadCourseOpen || friendsModalOpen || roomsModalOpen || !!openSkill;
   if (!anyOpen) return null;
 
+  const isValidHttpUrl = (raw: string): boolean => {
+    try {
+      const u = new URL(raw);
+      return (u.protocol === 'https:' || u.protocol === 'http:') && u.hostname.includes('.');
+    } catch {
+      return false;
+    }
+  };
+
   const handleUploadSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!ucTitle.trim()) return;
-    const cleanUrl =
-      ucUrl.trim() || `https://www.youtube.com/results?search_query=${encodeURIComponent(ucTitle.trim())}`;
+    setUcError(null);
+    if (!ucTitle.trim()) {
+      setUcError(lang === 'ar' ? 'يرجى إدخال عنوان الكورس.' : 'Please enter a course title.');
+      return;
+    }
+    const rawUrl = ucUrl.trim();
+    if (!rawUrl || !isValidHttpUrl(rawUrl)) {
+      setUcError(
+        lang === 'ar'
+          ? 'يرجى إدخال رابط يوتيوب أو درس صحيح يبدأ بـ https://'
+          : 'Please enter a valid YouTube/lesson URL starting with https://'
+      );
+      return;
+    }
+    if (ucRes.trim() && !isValidHttpUrl(ucRes.trim())) {
+      setUcError(
+        lang === 'ar'
+          ? 'رابط الملفات المساعدة غير صحيح.'
+          : 'Starter resources URL must be a valid https:// link.'
+      );
+      return;
+    }
     onPublishCourse({
       id: 'uc-' + Date.now(),
       title: ucTitle.trim(),
@@ -98,14 +129,15 @@ export function Modals({
       isPublic: ucPublic,
       enrolled: true,
       dur: 'YouTube',
-      url: cleanUrl,
-      videoId: extractYouTubeId(cleanUrl),
+      url: rawUrl,
+      videoId: extractYouTubeId(rawUrl),
       res: ucRes.trim() || undefined,
     });
     setUcTitle('');
     setUcDesc('');
     setUcUrl('');
     setUcRes('');
+    setUcError(null);
   };
 
   return (
@@ -160,6 +192,25 @@ export function Modals({
           </div>
           <div className="ticket-divider" />
           <div className="flex flex-col gap-2">
+            {/* Pomodoro Break Transition Prompts */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => onStartBreak(5)}
+                className="card-panel press h-9 rounded-xl text-[11px] font-bold cursor-pointer"
+                style={{ color: 'var(--a2)', borderColor: 'var(--line-strong)' }}
+              >
+                ☕ {lang === 'ar' ? 'استراحة 5 د' : '5m Short Break'}
+              </button>
+              <button
+                type="button"
+                onClick={() => onStartBreak(15)}
+                className="card-panel press h-9 rounded-xl text-[11px] font-bold cursor-pointer"
+                style={{ color: 'var(--a2)', borderColor: 'var(--line-strong)' }}
+              >
+                🌙 {lang === 'ar' ? 'استراحة 15 د' : '15m Long Break'}
+              </button>
+            </div>
             <button
               type="button"
               onClick={onShareReceipt}
@@ -339,6 +390,11 @@ export function Modals({
                 />
               </button>
             </div>
+            {ucError && (
+              <div className="text-[11.5px] px-3 py-2 rounded-xl" style={{ background: 'rgba(244,63,94,0.14)', color: '#FDA4AF' }}>
+                {ucError}
+              </div>
+            )}
             <button type="submit" className="primary-btn h-11 rounded-xl text-xs font-bold cursor-pointer mt-1">
               {L.ucSubmit}
             </button>

@@ -219,6 +219,14 @@ export async function signInWithMagicLink(email: string) {
   return { error: error?.message ?? null };
 }
 
+export async function resetUserPassword(email: string) {
+  const sb = getSupabaseClient();
+  if (!sb) return { error: 'Supabase is not configured.' };
+  const redirectTo = typeof window !== 'undefined' ? window.location.href.split('#')[0] : undefined;
+  const { error } = await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+  return { error: error?.message ?? null };
+}
+
 export async function signInWithGoogle() {
   const sb = getSupabaseClient();
   if (!sb) return { error: 'Supabase is not configured.' };
@@ -1089,7 +1097,7 @@ export function subscribeRoomJoinRequests(
   }
 ): () => void {
   const sb = getSupabaseClient();
-  if (!sb || !userId) return () => {};
+  if (!sb || !userId) return () => { };
 
   const ch = sb
     .channel(`focuzzz-room-requests:${userId}`)
@@ -1147,39 +1155,51 @@ export async function createStudyRoom(user: User, name: string): Promise<StudyRo
 
 export async function resolveInviteRoom(user: User, rawCode: string): Promise<StudyRoom | null> {
   const code = extractInviteCode(rawCode);
-  if (!code) return null;
+  if (!code || code.length < 4) return null;
   const sb = getSupabaseClient();
-  if (sb) {
-    try {
-      const { data: inv } = await sb
-        .from('room_invites')
-        .select('room_id, code')
-        .eq('code', code)
-        .maybeSingle();
-      if (inv?.room_id) {
-        const { data: room } = await sb.from('study_rooms').select('*').eq('id', inv.room_id).maybeSingle();
-        try {
-          await sb.from('room_members').upsert({ room_id: inv.room_id, user_id: user.id });
-        } catch { }
+  if (!sb) return null;
+  try {
+    // 1. Strictly validate against real `room_invites` records
+    const { data: inv } = await sb
+      .from('room_invites')
+      .select('room_id, code')
+      .eq('code', code)
+      .maybeSingle();
+    if (inv?.room_id) {
+      const { data: room } = await sb.from('study_rooms').select('*').eq('id', inv.room_id).maybeSingle();
+      if (!room) return null;
+      await adaptiveWrite('room_members', 'upsert', { room_id: inv.room_id, user_id: user.id, role: 'member' });
+      return {
+        id: String(inv.room_id),
+        name: room.name || `Room #${code.slice(0, 8)}`,
+        inviteCode: code,
+        hostId: room.created_by ? String(room.created_by) : undefined,
+        memberCount: Number(room.member_count ?? 1),
+        maxMembers: MAX_ROOM_MEMBERS,
+      };
+    }
+
+    // 2. Also allow joining directly by an exact existing `study_rooms.id` UUID
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(code);
+    if (isUuid) {
+      const { data: room } = await sb.from('study_rooms').select('*').eq('id', code).maybeSingle();
+      if (room) {
+        await adaptiveWrite('room_members', 'upsert', { room_id: room.id, user_id: user.id, role: 'member' });
         return {
-          id: String(inv.room_id),
-          name: room?.name || `Room #${code.slice(0, 8)}`,
+          id: String(room.id),
+          name: room.name || 'Study Room',
           inviteCode: code,
-          memberCount: Number(room?.member_count ?? 1),
+          hostId: room.created_by ? String(room.created_by) : undefined,
+          memberCount: Number(room.member_count ?? 1),
           maxMembers: MAX_ROOM_MEMBERS,
         };
       }
-    } catch (err) {
-      console.warn('[Focuzzz] resolveInviteRoom error:', err);
     }
+  } catch (err) {
+    console.warn('[Focuzzz] resolveInviteRoom error:', err);
   }
-  return {
-    id: `invite-${code}`,
-    name: `Room #${code.slice(0, 8)}`,
-    inviteCode: code,
-    memberCount: 1,
-    maxMembers: MAX_ROOM_MEMBERS,
-  };
+  // Never fabricate a fake room for an invalid invite code
+  return null;
 }
 
 export async function loadRoomMessages180d(roomId: string): Promise<ChatMessage[]> {
@@ -1407,7 +1427,7 @@ export function subscribeUserRealtimeSync(
   }
 ): () => void {
   const sb = getSupabaseClient();
-  if (!sb || !userId) return () => {};
+  if (!sb || !userId) return () => { };
 
   const ch = sb
     .channel(`focuzzz-user-sync:${userId}`)

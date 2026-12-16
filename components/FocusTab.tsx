@@ -36,6 +36,7 @@ export function FocusTab({
   stopped,
   mood,
   lofi,
+  ambientVol,
   myPhotoUrl,
   myAvatarIdx,
   myName,
@@ -63,6 +64,7 @@ export function FocusTab({
   onRestart,
   onFinishTask,
   onToggleLofi,
+  onChangeAmbientVol,
   onSelectMood,
   onWarmRoom,
 }: {
@@ -75,6 +77,7 @@ export function FocusTab({
   stopped: boolean;
   mood: MoodKey;
   lofi: boolean;
+  ambientVol: number;
   myPhotoUrl?: string | null;
   myAvatarIdx: number;
   myName: string;
@@ -102,6 +105,7 @@ export function FocusTab({
   onRestart: () => void;
   onFinishTask: () => void;
   onToggleLofi: () => void;
+  onChangeAmbientVol: (v: number) => void;
   onSelectMood: (m: MoodKey) => void;
   onWarmRoom: () => void;
 }) {
@@ -139,16 +143,17 @@ export function FocusTab({
 
   const renderControls = () => {
     if (stopped) {
+      const canSaveSession = hasActiveFocus || elapsed >= 5 || (mode !== 'up' && rem < mode * 60);
       return (
         <div className="mt-4 flex flex-col items-center gap-2.5">
-          {hasActiveFocus && (
+          {canSaveSession && (
             <button
               type="button"
               onClick={onFinishTask}
               className="primary-btn w-full max-w-[260px] h-12 rounded-full font-fun text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <span>✦</span>
-              <span>{L.finishBtn}</span>
+              <span>{hasActiveFocus ? L.finishBtn : lang === 'ar' ? 'حفظ جلسة التركيز' : 'Save Focus Session'}</span>
             </button>
           )}
           <div className="flex items-center justify-center gap-2">
@@ -704,6 +709,28 @@ export function FocusTab({
           );
         })}
       </div>
+
+      {/* Ambient Volume Slider (visible when procedural Web Audio is active) */}
+      {lofi && (
+        <div className="fo-dim mt-2.5 px-3 py-2 rounded-xl card-panel flex items-center gap-2.5">
+          <span className="text-xs shrink-0" style={{ color: 'var(--a2)' }}>
+            🔊
+          </span>
+          <input
+            type="range"
+            min={0.05}
+            max={1}
+            step={0.05}
+            value={ambientVol}
+            onChange={(e) => onChangeAmbientVol(parseFloat(e.target.value))}
+            aria-label="Ambient volume"
+            className="flex-1 h-1.5 accent-[var(--a1)] cursor-pointer"
+          />
+          <span className="font-sans tabular-nums text-[10.5px] font-semibold w-8 text-end" style={{ color: 'var(--muted)' }}>
+            {Math.round(ambientVol * 100)}%
+          </span>
+        </div>
+      )}
 
       {/* Live Room Strip (Real room & live member count) */}
       <div className="fo-dim card-panel mt-4 px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-2">

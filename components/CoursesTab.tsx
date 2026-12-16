@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { STRUCTURED_COURSES, SUBJECTS } from '@/data/courses';
 import { TXT } from '@/data/i18n';
+import { loadStore, saveStore } from '@/lib/storage';
 import { CommunityCourse, LangKey, YouTubeLesson } from '@/types/focuzzz';
 import { StandaloneCatMascot } from './MascotAndAvatars';
 import { MiniPlayerLesson } from './YouTubeMiniPlayer';
@@ -33,7 +34,20 @@ export function CoursesTab({
   const L = TXT[lang];
   const [search, setSearch] = useState('');
   const [subject, setSubject] = useState<string>('all');
+  const [doneLessons, setDoneLessons] = useState<string[]>([]);
   const q = search.trim().toLowerCase();
+
+  useEffect(() => {
+    setDoneLessons(loadStore<string[]>('completed_lessons', []));
+  }, []);
+
+  const toggleLessonDone = (lessonId: string) => {
+    setDoneLessons((prev) => {
+      const next = prev.includes(lessonId) ? prev.filter((id) => id !== lessonId) : [...prev, lessonId];
+      saveStore('completed_lessons', next);
+      return next;
+    });
+  };
 
   const filteredStructured = STRUCTURED_COURSES.filter((c) => {
     const matchSub = subject === 'all' || c.subjectKey === subject;
@@ -137,12 +151,27 @@ export function CoursesTab({
               </div>
 
               <div className="mt-3 flex flex-col gap-1.5">
-                {course.lessons.map((ls) => (
+                {course.lessons.map((ls) => {
+                  const isDone = doneLessons.includes(ls.id);
+                  return (
                   <div
                     key={ls.id}
                     className="p-2 rounded-xl flex items-center justify-between gap-2"
-                    style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}
+                    style={{ background: 'var(--bg)', border: `1px solid ${isDone ? 'var(--line-strong)' : 'var(--line)'}`, opacity: isDone ? 0.8 : 1 }}
                   >
+                    <button
+                      type="button"
+                      onClick={() => toggleLessonDone(ls.id)}
+                      aria-label={isDone ? 'Mark lesson incomplete' : 'Mark lesson complete'}
+                      className="press w-5 h-5 rounded-md grid place-items-center text-[10px] shrink-0 cursor-pointer"
+                      style={{
+                        background: isDone ? 'var(--a1)' : 'transparent',
+                        border: `1.5px solid ${isDone ? 'var(--a1)' : 'var(--line-strong)'}`,
+                        color: isDone ? 'var(--on-a1)' : 'transparent',
+                      }}
+                    >
+                      ✓
+                    </button>
                     <button
                       type="button"
                       onClick={() =>
@@ -162,7 +191,7 @@ export function CoursesTab({
                         ▶
                       </span>
                       <div className="min-w-0">
-                        <div className="text-[11.5px] font-semibold truncate" style={{ color: 'var(--ink)' }}>
+                        <div className={`text-[11.5px] font-semibold truncate ${isDone ? 'line-through' : ''}`} style={{ color: 'var(--ink)' }}>
                           {ls.title[lang]}
                         </div>
                         <div className="font-sans tabular-nums text-[10px]" style={{ color: 'var(--muted)' }}>
@@ -179,7 +208,8 @@ export function CoursesTab({
                       {L.linkToTask}
                     </button>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </article>
           ))}

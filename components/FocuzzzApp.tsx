@@ -46,6 +46,7 @@ import {
   updateUserAvatar,
   uploadAndSaveAvatarFile,
 } from '@/lib/focuzzzBackend';
+import { ambientAudio } from '@/lib/ambientAudio';
 import {
   PersistedTimerState,
   WakeLockController,
@@ -141,7 +142,8 @@ export function FocuzzzApp() {
   const [keepAwake, setKeepAwake] = useState(true);
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const [mood, setMood] = useState<MoodKey>('cafe');
-  const [lofi, setLofi] = useState(true);
+  const [lofi, setLofi] = useState(false);
+  const [ambientVol, setAmbientVol] = useState(0.35);
 
   const timerStateRef = useRef<PersistedTimerState>({
     mode: 'up',
@@ -753,8 +755,22 @@ export function FocuzzzApp() {
     return () => {
       wakeLockRef.current?.release();
       wakeLockRef.current = null;
+      ambientAudio.dispose();
     };
   }, []);
+
+  // Procedural Web Audio Ambient Sound Engine (Rain / Deep Orbit / Quiet Library / Warm Café)
+  useEffect(() => {
+    if (lofi && auth === 'app') {
+      ambientAudio.start(mood, ambientVol);
+    } else {
+      ambientAudio.stop();
+    }
+  }, [lofi, mood, auth]);
+
+  useEffect(() => {
+    ambientAudio.setVolume(ambientVol);
+  }, [ambientVol]);
 
   // Battery-friendly 1000ms timestamp-delta ticker (pauses UI interval completely while document.hidden)
   useEffect(() => {
@@ -1145,6 +1161,7 @@ export function FocuzzzApp() {
                   stopped={stopped}
                   mood={mood}
                   lofi={lofi}
+                  ambientVol={ambientVol}
                   myPhotoUrl={photoUrl}
                   myAvatarIdx={avatarIdx}
                   myName={userName || L.you}
@@ -1188,7 +1205,11 @@ export function FocuzzzApp() {
                   }}
                   onFinishTask={handleFinishTask}
                   onToggleLofi={() => setLofi((v) => !v)}
-                  onSelectMood={setMood}
+                  onChangeAmbientVol={setAmbientVol}
+                  onSelectMood={(m) => {
+                    setMood(m);
+                    if (!lofi) setLofi(true);
+                  }}
                   onWarmRoom={() => {
                     requireAuth('lounge', () => {
                       if (!activeRoom) {
@@ -1524,6 +1545,18 @@ export function FocuzzzApp() {
             setOpenSkill(null);
           }}
           onShareReceipt={handleShareReceipt}
+          onStartBreak={(mins) => {
+            setReceipt(null);
+            setActiveTaskId(null);
+            setActiveSkill(mins === 5 ? (lang === 'ar' ? 'استراحة قصيرة (5 د)' : 'Short Break (5m)') : lang === 'ar' ? 'استراحة طويلة (15 د)' : 'Long Break (15m)');
+            setTab('focus');
+            startOrResumeTimer({
+              nextMode: mins,
+              resetElapsed: true,
+              taskId: null,
+              skill: mins === 5 ? (lang === 'ar' ? 'استراحة قصيرة (5 د)' : 'Short Break (5m)') : lang === 'ar' ? 'استراحة طويلة (15 د)' : 'Long Break (15m)',
+            });
+          }}
           onPickTheme={(t) => {
             applyThemeImmediate(t);
             setThemeSheetOpen(false);
@@ -1554,7 +1587,14 @@ export function FocuzzzApp() {
           onJoinInvite={async (raw) => {
             if (!supaUser) return;
             const room = await resolveInviteRoom(supaUser, raw);
-            if (!room) return;
+            if (!room) {
+              showToast(
+                lang === 'ar'
+                  ? 'كود الدعوة غير صحيح أو منتهي الصلاحية.'
+                  : 'Invalid or expired invite code.'
+              );
+              return;
+            }
             setActiveRoom(room);
             setRooms((prev) => (prev.some((r) => r.id === room.id) ? prev : [room, ...prev]));
             setRoomsModalOpen(false);

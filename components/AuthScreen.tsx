@@ -6,6 +6,7 @@ import { THEMES, TXT } from '@/data/i18n';
 import { AVATAR_PRESETS } from '@/data/rooms';
 import {
   fetchEnabledAuthProviders,
+  resetUserPassword,
   signInWithEmail,
   signInWithGoogle,
   signInWithMagicLink,
@@ -58,13 +59,23 @@ export function AuthScreen({
     fetchEnabledAuthProviders().then((p) => setGoogleEnabled(p.google));
   }, []);
 
+  const isValidEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAwake(true);
     setErrorMsg(null);
     setInfoMsg(null);
-    if (!email.trim() || !password.trim()) {
-      setErrorMsg(lang === 'ar' ? 'يرجى إدخال البريد الإلكتروني وكلمة المرور.' : 'Please enter your email and password.');
+    if (!isValidEmail(email)) {
+      setErrorMsg(lang === 'ar' ? 'يرجى إدخال بريد إلكتروني صحيح.' : 'Please enter a valid email address.');
+      return;
+    }
+    if (password.trim().length < 6) {
+      setErrorMsg(
+        lang === 'ar'
+          ? 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.'
+          : 'Password must be at least 6 characters long.'
+      );
       return;
     }
     setLoading(true);
@@ -106,7 +117,7 @@ export function AuthScreen({
     setAwake(true);
     setErrorMsg(null);
     setInfoMsg(null);
-    if (!email.trim()) {
+    if (!isValidEmail(email)) {
       setErrorMsg(L.enterEmailFirst);
       return;
     }
@@ -115,6 +126,30 @@ export function AuthScreen({
     setLoading(false);
     if (error) setErrorMsg(error);
     else setInfoMsg(L.magicLinkSent);
+  };
+
+  const handleResetPassword = async () => {
+    setAwake(true);
+    setErrorMsg(null);
+    setInfoMsg(null);
+    if (!isValidEmail(email)) {
+      setErrorMsg(
+        lang === 'ar'
+          ? 'أدخل بريدك الإلكتروني أولاً لإرسال رابط إعادة تعيين كلمة المرور.'
+          : 'Enter your email address first to receive a password reset link.'
+      );
+      return;
+    }
+    setLoading(true);
+    const { error } = await resetUserPassword(email.trim());
+    setLoading(false);
+    if (error) setErrorMsg(error);
+    else
+      setInfoMsg(
+        lang === 'ar'
+          ? 'تم إرسال رابط إعادة تعيين كلمة المرور إلى بريدك الإلكتروني ✨'
+          : 'Password reset link sent to your email ✨'
+      );
   };
 
   return (
@@ -255,6 +290,7 @@ export function AuthScreen({
           id="auth-pass"
           type="password"
           required
+          minLength={6}
           autoComplete={isSignup ? 'new-password' : 'current-password'}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
@@ -262,6 +298,20 @@ export function AuthScreen({
           className="h-11 rounded-xl px-3.5 text-sm"
           style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
         />
+
+        {!isSignup && (
+          <div className="flex justify-end -mt-1">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleResetPassword}
+              className="text-[11px] font-semibold bg-transparent border-0 p-0 cursor-pointer"
+              style={{ color: 'var(--a2)' }}
+            >
+              {lang === 'ar' ? 'نسيت كلمة المرور؟' : 'Forgot password?'}
+            </button>
+          </div>
+        )}
 
         {errorMsg && (
           <div className="text-[11.5px] px-3 py-2 rounded-xl" style={{ background: 'rgba(244,63,94,0.14)', color: '#FDA4AF' }}>
