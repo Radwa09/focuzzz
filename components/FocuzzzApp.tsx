@@ -27,6 +27,7 @@ import {
   loadUserProfile,
   loadUserStudyRooms,
   logActivityEvent,
+  migrateGuestSessionsToUser,
   migrateGuestTasksToUser,
   persistRoomMessage,
   presenceToRoomMembers,
@@ -44,6 +45,7 @@ import {
   subscribeUserRealtimeSync,
   syncCourseProgress,
   updateUserAvatar,
+  updateUserDailyGoal,
   uploadAndSaveAvatarFile,
 } from '@/lib/focuzzzBackend';
 import { ambientAudio } from '@/lib/ambientAudio';
@@ -58,6 +60,7 @@ import {
   computeTimerSnapshot,
   dispatchFocusNotification,
   ensureNotificationChannel,
+  formatDurationHuman,
   loadPersistedTimer,
   playCozyChime,
   requestNotificationPermission,
@@ -142,6 +145,8 @@ export function FocuzzzApp() {
   const [rem, setRem] = useState(25 * 60);
   const [run, setRun] = useState(false);
   const [stopped, setStopped] = useState(false);
+  const [sessionType, setSessionType] = useState<'focus' | 'break'>('focus');
+  const [undoTask, setUndoTask] = useState<TaskItem | null>(null);
   const [interruptions, setInterruptions] = useState(0);
   const [keepAwake, setKeepAwake] = useState(true);
   const [wakeLockActive, setWakeLockActive] = useState(false);
@@ -151,6 +156,7 @@ export function FocuzzzApp() {
 
   const timerStateRef = useRef<PersistedTimerState>({
     mode: 'up',
+    sessionType: 'focus',
     run: false,
     stopped: false,
     startTime: null,
@@ -163,6 +169,7 @@ export function FocuzzzApp() {
   });
   const wakeLockRef = useRef<WakeLockController | null>(null);
   const finishingRef = useRef(false);
+  const pendingDeletesRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   // 100% Real Data State (Zero Hardcoded Dummy Arrays)
   const [sessions, setSessions] = useState<FocusSessionRecord[]>([]);
@@ -251,7 +258,7 @@ export function FocuzzzApp() {
       setPhotoUrl(loadStore<string | null>('guest_photo', null));
       setAvatarIdx(loadStore<number>('guest_av', 0));
       setIsAdmin(false);
-      setDailyGoalMin(DEFAULT_DAILY_GOAL_MINUTES);
+      setDailyGoalMin(loadStore<number>('guest_daily_goal', DEFAULT_DAILY_GOAL_MINUTES) || DEFAULT_DAILY_GOAL_MINUTES);
       setSessions(await loadStudySessions(null));
       setTasks(await loadTasks(null));
       setCourses(await loadSyncedCourses(null));
@@ -288,7 +295,12 @@ export function FocuzzzApp() {
     setAvatarIdx(profile.avatarIdx);
     setIsAdmin(Boolean(profile.isAdmin));
     setDailyGoalMin(profile.dailyGoalMinutes);
-    setSessions(sess);
+    const migrated = await migrateGuestSessionsToUser(u, sess);
+    setSessions(migrated.sessions);
+    setDailyGoalMin(loadStore<number>(`daily_goal_${u.id}`, profile.dailyGoalMinutes) || profile.dailyGoalMinutes);
+    if (migrated.migratedCount > 0) {
+      showToast(TXT[lang].guestMigratedToast.replace('{n}', String(migrated.migratedCount)));
+    }
     setTasks(syncedTasks);
 
     if (loggedLoginRef.current !== u.id) {
@@ -440,7 +452,12 @@ export function FocuzzzApp() {
       setUserName(profile.displayName);
       setPhotoUrl(profile.avatarUrl || null);
       setDailyGoalMin(profile.dailyGoalMinutes);
-      setSessions(sess);
+      const migrated = await migrateGuestSessionsToUser(u, sess);
+    setSessions(migrated.sessions);
+    setDailyGoalMin(loadStore<number>(`daily_goal_${u.id}`, profile.dailyGoalMinutes) || profile.dailyGoalMinutes);
+    if (migrated.migratedCount > 0) {
+      showToast(TXT[lang].guestMigratedToast.replace('{n}', String(migrated.migratedCount)));
+    }
       setTasks(userTasks);
       setCourses(syncedCourses);
     };
@@ -631,6 +648,7 @@ export function FocuzzzApp() {
     setMode(saved.mode);
     setActiveTaskId(saved.activeTaskId);
     setActiveSkill(saved.activeSkill);
+    setSessionType(saved.sessionType === 'break' ? 'break' : 'focus');
     setInterruptions(saved.interruptions);
     const snap = computeTimerSnapshot(saved, Date.now());
     setElapsed(snap.elapsedSec);
@@ -660,7 +678,7 @@ export function FocuzzzApp() {
     setMode(next.mode);
     setRun(next.run);
     setStopped(next.stopped);
-    setElapsed(snap.elapsedSec);
+    setSessionType(next.sessionType === 'break' ? 'break' : 'focus');
     setRem(next.mode === 'up' ? 0 : snap.remSec);
     setInterruptions(next.interruptions);
   };
@@ -670,6 +688,7 @@ export function FocuzzzApp() {
     resetElapsed?: boolean;
     taskId?: string | null;
     skill?: string | null;
+    sessionType?: 'focus' | 'break';
   }) => {
     finishingRef.current = false;
     // Immediately check & request notification permission inside the Start click gesture
@@ -681,10 +700,12 @@ export function FocuzzzApp() {
     const nextTargetMs = nextMode === 'up' ? null : nextMode * 60_000;
     const nextTaskId = overrides?.taskId !== undefined ? overrides.taskId : activeTaskId;
     const nextSkill = overrides?.skill !== undefined ? overrides.skill : activeSkill;
+    const nextType: 'focus' | 'break' = overrides?.sessionType ?? (reset ? 'focus' : cur.sessionType ?? 'focus');
 
     const now = Date.now();
     commitTimerState({
       mode: nextMode,
+      sessionType: nextType,
       run: true,
       stopped: false,
       startTime: now,
@@ -730,6 +751,7 @@ export function FocuzzzApp() {
             lang,
             taskLabel,
             mode: latest.mode,
+            sessionType: latest.sessionType,
             elapsedSec: snap.elapsedSec,
             endTimestampMs: endTs,
           }).catch(() => {});
@@ -759,6 +781,7 @@ export function FocuzzzApp() {
     const targetMs = nextMode === 'up' ? null : nextMode * 60_000;
     timerStateRef.current = {
       mode: nextMode,
+      sessionType: 'focus',
       run: false,
       stopped: false,
       startTime: null,
@@ -770,6 +793,7 @@ export function FocuzzzApp() {
       wasInterrupted: false,
     };
     setMode(nextMode);
+    setSessionType('focus');
     setRun(false);
     setStopped(false);
     setElapsed(0);
@@ -898,6 +922,7 @@ export function FocuzzzApp() {
             lang,
             taskLabel,
             mode: cur.mode,
+            sessionType: cur.sessionType,
             elapsedSec: snap.elapsedSec,
             endTimestampMs,
           }).catch(() => {});
@@ -991,7 +1016,7 @@ export function FocuzzzApp() {
 
   const activeTask = activeTaskId ? tasks.find((t) => t.id === activeTaskId) || null : null;
 
-  const resolveActiveLesson = (): MiniPlayerLesson | null => {
+    const resolveActiveLessonRaw = (): MiniPlayerLesson | null => {
     if (activeTask?.lessonId) {
       const builtIn = ALL_LESSONS.find((l) => l.id === activeTask.lessonId);
       if (builtIn) {
@@ -1011,6 +1036,11 @@ export function FocuzzzApp() {
       };
     }
     return null;
+  };
+
+  const resolveActiveLesson = (): MiniPlayerLesson | null => {
+    const l = resolveActiveLessonRaw();
+    return l && l.videoId ? l : null;
   };
 
   const requireAuth = (action: 'lounge' | 'friends' | 'upload', onAllowed: () => void) => {
@@ -1038,14 +1068,12 @@ export function FocuzzzApp() {
   const handleFinishTask = async () => {
     const cur = timerStateRef.current;
     const snap = computeTimerSnapshot(cur, Date.now());
-    const durationSeconds =
-      cur.mode === 'up'
-        ? Math.max(60, snap.elapsedSec)
-        : Math.max(60, Math.round((cur.targetDurationMs ?? (cur.mode as number) * 60_000) / 1000) - snap.remSec);
-    const loggedMin = Math.max(1, Math.round(durationSeconds / 60));
+    const durationSeconds = Math.max(0, snap.elapsedSec);
+    const loggedMin = Math.floor(durationSeconds / 60);
     const title = activeTask
       ? activeTask.title
       : activeSkill || (cur.mode === 'up' ? L.countUp : `${cur.mode}m Pomodoro`);
+    const isBreak = cur.sessionType === 'break';
     if (activeTask) {
       const updatedTask = { ...activeTask, done: true };
       const nextTasks = tasks.map((t) => (t.id === activeTask.id ? updatedTask : t));
@@ -1054,16 +1082,33 @@ export function FocuzzzApp() {
       if (tErr) console.warn('[Focuzzz] Task completion sync warning:', tErr);
     }
 
+    // Never inflate focus: sessions under 60s are not logged (task is still marked done above if applicable)
+    if (durationSeconds < 60) {
+      resetActiveTimer(cur.mode);
+      setActiveTaskId(null);
+      setActiveSkill(null);
+      showToast(L.sessionTooShort);
+      return;
+    }
+
     const { sessions: updatedSessions, dbError } = await recordStudySession(supaUser, {
       id: 'sess-' + Date.now(),
       title,
       durationSeconds,
       durationMin: loggedMin,
+      sessionType: isBreak ? 'break' : 'focus',
       taskId: activeTask?.id,
       skill: activeTask?.skill || activeSkill || undefined,
       completedAt: new Date().toISOString(),
     });
     setSessions(updatedSessions);
+    if (isBreak) {
+      resetActiveTimer(cur.mode);
+      setActiveTaskId(null);
+      setActiveSkill(null);
+      showToast(L.breakDone);
+      return;
+    }
     if (dbError) console.warn('[Focuzzz] Session cloud sync notice:', dbError);
     if (supaUser) {
       logActivityEvent(supaUser, {
@@ -1082,11 +1127,41 @@ export function FocuzzzApp() {
     resetActiveTimer(cur.mode);
     setActiveTaskId(null);
     setActiveSkill(null);
-    setReceipt({ title, min: loggedMin, streak: nextStats.streakDays, time, shared: false });
+    setReceipt({ title, min: loggedMin, durationSec: durationSeconds, streak: nextStats.streakDays, time, shared: false });
     showBanner({
       type: 'task',
-      text: L.taskBannerText.replace('{t}', title).replace('{m}', String(loggedMin)),
+      text: L.taskBannerText.replace('{t}', title).replace('{m}', formatDurationHuman(durationSeconds, lang)),
     });
+  };
+
+  const handleDeleteTask = (id: string) => {
+    const target = tasksRef.current.find((t) => t.id === id);
+    if (!target) return;
+    setTasks(tasksRef.current.filter((t) => t.id !== id));
+    const owner = supaUser;
+    const timer = setTimeout(() => {
+      pendingDeletesRef.current.delete(id);
+      deleteTaskItem(owner, id, tasksRef.current.filter((t) => t.id !== id));
+      setUndoTask((cur) => (cur?.id === id ? null : cur));
+    }, 5000);
+    pendingDeletesRef.current.set(id, timer);
+    setUndoTask(target);
+  };
+
+  const handleUndoDelete = () => {
+    if (!undoTask) return;
+    const pending = pendingDeletesRef.current.get(undoTask.id);
+    if (pending) clearTimeout(pending);
+    pendingDeletesRef.current.delete(undoTask.id);
+    setTasks([undoTask, ...tasksRef.current.filter((t) => t.id !== undoTask.id)]);
+    setUndoTask(null);
+  };
+
+  const handleChangeDailyGoal = (min: number) => {
+    const clamped = Math.max(15, Math.min(720, Math.round(min)));
+    setDailyGoalMin(clamped);
+    updateUserDailyGoal(supaUser, clamped);
+    showToast(L.goalSavedToast);
   };
 
   const handleShareReceipt = () => {
@@ -1181,17 +1256,6 @@ export function FocuzzzApp() {
   return (
     <div className="pwa-stage">
       <div className={`pwa-shell flex flex-col ${run && tab === 'focus' ? 'sanctuary' : ''}`}>
-        {/* Subtle Desktop-Only Top Dynamic Island / Status Bar */}
-        <div className="hidden md:flex items-center justify-between px-7 pt-3 pb-1 shrink-0 select-none" aria-hidden="true">
-          <span className="font-mono-ed text-[11px] font-semibold" style={{ color: 'var(--ink)' }}>
-            9:41
-          </span>
-          <div className="w-[96px] h-[24px] rounded-full bg-black/90 border border-white/10" />
-          <div className="flex items-center gap-1.5 opacity-80">
-            <span className="w-3.5 h-2 rounded-[2px] border border-current inline-block" />
-          </div>
-        </div>
-
         {/* Top Drop-Down Dynamic Notification Banner */}
         {topBanner && (
           <div className="absolute top-safe-banner left-3 right-3 z-50">
@@ -1249,6 +1313,7 @@ export function FocuzzzApp() {
                   rem={rem}
                   run={run}
                   stopped={stopped}
+                  sessionType={sessionType}
                   mood={mood}
                   lofi={lofi}
                   ambientVol={ambientVol}
@@ -1332,15 +1397,11 @@ export function FocuzzzApp() {
                     if (!target.done) {
                       showBanner({
                         type: 'task',
-                        text: L.taskBannerText.replace('{t}', target.title).replace('{m}', String(target.min)),
+                        text: L.taskDoneBanner.replace('{t}', target.title),
                       });
                     }
                   }}
-                  onDeleteTask={(id) => {
-                    const next = tasks.filter((t) => t.id !== id);
-                    setTasks(next);
-                    deleteTaskItem(supaUser, id, next);
-                  }}
+                  onDeleteTask={handleDeleteTask}
                   onSaveTask={(item) => {
                     const exists = tasks.some((t) => t.id === item.id);
                     const next = exists ? tasks.map((t) => (t.id === item.id ? item : t)) : [item, ...tasks];
@@ -1456,6 +1517,10 @@ export function FocuzzzApp() {
                     syncCourseProgress(supaUser, id, nextEnrolled);
                   }}
                   onAddCourseToTasks={(c) => {
+                    if (tasks.some((t) => t.lessonId === c.id && !t.done)) {
+                      showToast(L.alreadyLinkedToast);
+                      return;
+                    }
                     const newTask: TaskItem = {
                       id: 'task-' + Date.now(),
                       title: c.title,
@@ -1470,6 +1535,10 @@ export function FocuzzzApp() {
                     showToast(L.taskLinkedToast.replace('{t}', c.title));
                   }}
                   onAddLessonToTasks={(ls: YouTubeLesson) => {
+                    if (tasks.some((t) => t.lessonId === ls.id && !t.done)) {
+                      showToast(L.alreadyLinkedToast);
+                      return;
+                    }
                     const newTask: TaskItem = {
                       id: 'task-' + Date.now(),
                       title: ls.title[lang],
@@ -1499,6 +1568,8 @@ export function FocuzzzApp() {
                   isAdmin={isAdmin}
                   userName={userName}
                   userEmail={supaUser?.email || null}
+                  dailyGoalMin={dailyGoalMin}
+                  onChangeGoal={handleChangeDailyGoal}
                   photoUrl={photoUrl}
                   avatarIdx={avatarIdx}
                   onUpdateAvatar={handleUpdateAvatar}
@@ -1541,6 +1612,7 @@ export function FocuzzzApp() {
                 mode={mode}
                 elapsed={elapsed}
                 rem={rem}
+                sessionType={sessionType}
                 taskTitle={activeTask ? activeTask.title : activeSkill || ''}
                 interruptions={interruptions}
                 wakeLockActive={wakeLockActive}
@@ -1642,6 +1714,7 @@ export function FocuzzzApp() {
             setTab('focus');
             startOrResumeTimer({
               nextMode: mins,
+              sessionType: 'break',
               resetElapsed: true,
               taskId: null,
               skill: mins === 5 ? (lang === 'ar' ? 'استراحة قصيرة (5 د)' : 'Short Break (5m)') : lang === 'ar' ? 'استراحة طويلة (15 د)' : 'Long Break (15m)',
@@ -1709,6 +1782,10 @@ export function FocuzzzApp() {
             startOrResumeTimer({ nextMode: 'up', resetElapsed: true, taskId: null, skill: sk.title });
           }}
           onAddSkillTask={(sk) => {
+            if (tasks.some((t) => t.skill === sk.title && !t.done)) {
+              showToast(L.alreadyLinkedToast);
+              return;
+            }
             const newTask: TaskItem = {
               id: 'task-' + Date.now(),
               title: sk.title,
@@ -1724,6 +1801,26 @@ export function FocuzzzApp() {
             showToast(L.taskLinkedToast.replace('{t}', sk.title));
           }}
         />
+
+        {/* Undo Delete Toast (5s) */}
+        {undoTask && (
+          <div className="absolute bottom-36 left-1/2 -translate-x-1/2 z-50">
+            <div
+              className="card-panel anim-up px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap flex items-center gap-3"
+              style={{ borderColor: 'var(--a1)', boxShadow: '0 10px 30px rgba(0,0,0,0.5)' }}
+            >
+              <span>{L.taskDeletedToast}</span>
+              <button
+                type="button"
+                onClick={handleUndoDelete}
+                className="bg-transparent border-0 p-0 text-xs font-bold cursor-pointer underline"
+                style={{ color: 'var(--a2)' }}
+              >
+                {L.undoLabel}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Toast Pill */}
         {toast && (

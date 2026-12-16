@@ -70,6 +70,7 @@ export async function getNotificationPermissionStatus(): Promise<NotifPermState>
 
 export interface PersistedTimerState {
   mode: TimerMode;
+  sessionType?: 'focus' | 'break';
   run: boolean;
   stopped: boolean;
   startTime: number | null; // Absolute timestamp (Date.now()) when current running segment started
@@ -197,6 +198,7 @@ export function loadPersistedTimer(): PersistedTimerState | null {
     if (parsed.mode !== 'up' && typeof parsed.mode !== 'number') return null;
     return {
       mode: parsed.mode,
+      sessionType: parsed.sessionType === 'break' ? 'break' : 'focus',
       run: Boolean(parsed.run),
       stopped: Boolean(parsed.stopped),
       startTime: typeof parsed.startTime === 'number' ? parsed.startTime : null,
@@ -366,17 +368,49 @@ export async function cancelSessionCompletionNotification(): Promise<void> {
  * Show an immediate ongoing/active background notification ("Focuzzz • Timer Running")
  * on channel `focuzzz-timer` whenever the running timer moves to the background.
  */
+export function formatDurationHuman(totalSeconds: number, lang: 'ar' | 'en'): string {
+  const sec = Math.max(0, Math.floor(totalSeconds));
+  const hrs = Math.floor(sec / 3600);
+  const mins = Math.floor((sec % 3600) / 60);
+  const remSec = sec % 60;
+  if (hrs > 0) {
+    return lang === 'ar'
+      ? mins > 0
+        ? `${hrs} س ${mins} د`
+        : `${hrs} س`
+      : mins > 0
+        ? `${hrs}h ${mins}m`
+        : `${hrs}h`;
+  }
+  if (mins > 0) {
+    if (remSec > 0 && mins < 10) {
+      return lang === 'ar' ? `${mins} د ${remSec} ث` : `${mins}m ${remSec}s`;
+    }
+    return lang === 'ar' ? `${mins} د` : `${mins}m`;
+  }
+  return lang === 'ar' ? `${remSec} ث` : `${remSec}s`;
+}
+
 export async function showOngoingTimerNotification(opts: {
   lang: 'ar' | 'en';
   taskLabel: string;
   mode: TimerMode;
+  sessionType?: 'focus' | 'break';
   elapsedSec: number;
   endTimestampMs: number | null;
 }): Promise<void> {
   if (typeof window === 'undefined') return;
-  const { lang, taskLabel, mode, elapsedSec, endTimestampMs } = opts;
-  const cleanLabel = taskLabel.trim() || (lang === 'ar' ? 'تركيز حر' : 'Free Focus');
-  const title = lang === 'ar' ? 'Focuzzz • المؤقت يعمل الآن' : 'Focuzzz • Timer Running';
+  const { lang, taskLabel, mode, sessionType = 'focus', elapsedSec, endTimestampMs } = opts;
+  const isBreak = sessionType === 'break';
+  const cleanLabel =
+    taskLabel.trim() || (isBreak ? (lang === 'ar' ? 'استراحة هادئة' : 'Cozy Break') : lang === 'ar' ? 'تركيز حر' : 'Free Focus');
+  const title = isBreak
+    ? lang === 'ar'
+      ? 'Focuzzz • في استراحة'
+      : 'Focuzzz • On Break'
+    : lang === 'ar'
+      ? 'Focuzzz • المؤقت يعمل الآن'
+      : 'Focuzzz • Timer Running';
 
   let body = '';
   if (mode !== 'up' && endTimestampMs && endTimestampMs > Date.now()) {

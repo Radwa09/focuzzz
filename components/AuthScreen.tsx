@@ -147,8 +147,8 @@ export function AuthScreen({
     else
       setInfoMsg(
         lang === 'ar'
-          ? 'تم إرسال رابط إعادة تعيين كلمة المرور إلى بريدك الإلكتروني ✨'
-          : 'Password reset link sent to your email ✨'
+          ? `تم إرسال رابط إعادة تعيين كلمة المرور إلى ${email.trim()} ✨ تحقق من البريد والرسائل غير المرغوبة.`
+          : `Password reset link sent to ${email.trim()} ✨ Check your inbox and spam folder.`
       );
   };
 
@@ -332,11 +332,12 @@ export function AuthScreen({
           {loading ? L.authLoading : isSignup ? L.signupBtn : L.loginBtn}
         </button>
 
-        {googleEnabled ? (
+        {(
           <button
             type="button"
             disabled={loading}
             onClick={handleGoogle}
+            title={googleEnabled ? undefined : lang === 'ar' ? 'تسجيل الدخول عبر Google غير مفعّل على الخادم بعد' : 'Google sign-in is not enabled on this server yet'}
             className="card-panel press h-10 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             style={{ color: 'var(--ink)', borderColor: 'var(--line-strong)' }}
           >
@@ -348,7 +349,8 @@ export function AuthScreen({
             </svg>
             <span>{L.googleBtn}</span>
           </button>
-        ) : (
+        )}
+        {(
           <button
             type="button"
             id="magic-link-btn"
@@ -407,7 +409,7 @@ export function AuthGateModal({
 }) {
   const L = TXT[lang];
   return (
-    <div id="auth-gate-modal" className="absolute inset-0 z-50 flex items-center justify-center p-5">
+    <div id="auth-gate-modal" className="absolute inset-0 z-[70] flex items-center justify-center p-5">
       <button
         type="button"
         onClick={onClose}

@@ -24,6 +24,9 @@ export function YouTubeMiniPlayer({
   onClose: () => void;
 }) {
   const [collapsed, setCollapsed] = useState(false);
+  const embedSrc = lesson.videoId.startsWith('list:')
+    ? `https://www.youtube-nocookie.com/embed/videoseries?list=${lesson.videoId.slice(5)}&rel=0`
+    : `https://www.youtube-nocookie.com/embed/${lesson.videoId}?rel=0&modestbranding=1`;
 
   return (
     <div
@@ -86,7 +89,7 @@ export function YouTubeMiniPlayer({
         <div className="relative w-full aspect-video bg-black">
           <iframe
             className="absolute inset-0 w-full h-full border-0"
-            src={`https://www.youtube-nocookie.com/embed/${lesson.videoId}?rel=0&modestbranding=1`}
+            src={embedSrc}
             title={lesson.title}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen

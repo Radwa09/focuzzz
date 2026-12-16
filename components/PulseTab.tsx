@@ -3,9 +3,12 @@
 import React, { useEffect, useState } from 'react';
 import { TXT } from '@/data/i18n';
 import { AVATAR_PRESETS } from '@/data/rooms';
+import { isValidHttpUrl } from '@/lib/validation';
 import {
   NotifPermState,
+  formatDurationHuman,
   getNotificationPermissionStatus,
+  parseSmartDuration,
   requestNotificationPermission,
   sendTestFocusNotification,
 } from '@/lib/focusEngine';
@@ -24,6 +27,8 @@ export function PulseTab({
   isAdmin,
   userName,
   userEmail,
+  dailyGoalMin,
+  onChangeGoal,
   photoUrl,
   avatarIdx,
   onUpdateAvatar,
@@ -45,6 +50,8 @@ export function PulseTab({
   isAdmin: boolean;
   userName: string;
   userEmail?: string | null;
+  dailyGoalMin: number;
+  onChangeGoal: (min: number) => void;
   photoUrl?: string | null;
   avatarIdx: number;
   onUpdateAvatar: (url: string | null, idx: number) => void;
@@ -60,6 +67,11 @@ export function PulseTab({
   const L = TXT[lang];
   const ar = lang === 'ar';
   const [urlInput, setUrlInput] = useState(photoUrl || '');
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [goalInput, setGoalInput] = useState('');
+  const [goalError, setGoalError] = useState<string | null>(null);
+  const parsedGoal = parseSmartDuration(goalInput);
+  const fmtMins = (m: number) => (m <= 0 ? (lang === 'ar' ? '0 د' : '0m') : formatDurationHuman(Math.round(m) * 60, lang));
   const [uploading, setUploading] = useState(false);
   const [notifStatus, setNotifStatus] = useState<NotifPermState>('prompt');
   const [notifNotice, setNotifNotice] = useState<string | null>(null);
@@ -104,11 +116,11 @@ export function PulseTab({
     );
   };
 
-  const max = Math.max(4, ...stats.weekHours);
+  const max = Math.max(60, ...stats.weekMinutes);
   const hrs = Math.floor(stats.todayMinutes / 60);
   const mins = stats.todayMinutes % 60;
   const todayLabel = ar ? `${hrs} س ${String(mins).padStart(2, '0')} د` : `${hrs}h ${String(mins).padStart(2, '0')}m`;
-  const weekSum = stats.weekHours.reduce((a, b) => a + b, 0);
+  const weekSum = stats.weekMinutes.reduce((a, b) => a + b, 0);
   const weekAvg = weekSum / 7;
 
   const toggles: Array<[keyof PrivacySettings, string, string]> = [
@@ -181,7 +193,7 @@ export function PulseTab({
           </div>
           <div className="text-end">
             <div className="font-sans tabular-nums text-xs font-bold" style={{ color: 'var(--a2)' }}>
-              {stats.goalPercent}% {L.ofGoal}
+              {ar ? `${stats.goalPercent}% من هدف ${fmtMins(dailyGoalMin)}` : `${stats.goalPercent}% of ${fmtMins(dailyGoalMin)} goal`}
             </div>
             <div className="font-sans tabular-nums text-[11px] mt-1" style={{ color: 'var(--muted)' }}>
               {stats.totalSessions} {ar ? 'جلسة مسجلة' : 'sessions logged'}
@@ -216,17 +228,87 @@ export function PulseTab({
           </div>
         </div>
 
+        {/* Editable Daily Focus Goal */}
+        <div className="card-panel col-span-2 p-4 rounded-2xl">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="font-ed text-lg font-semibold">{L.dailyGoalTitle}</span>
+            <span dir="ltr" className="font-sans tabular-nums text-xs font-bold" style={{ color: 'var(--a2)' }}>
+              {fmtMins(dailyGoalMin)}
+            </span>
+          </div>
+          <p className="text-[11px] mt-0.5 mb-0" style={{ color: 'var(--muted)' }}>
+            {L.dailyGoalSub}
+          </p>
+          <div className="flex flex-wrap gap-1.5 mt-2.5">
+            {[60, 120, 180, 240, 360].map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => {
+                  setGoalError(null);
+                  setGoalInput('');
+                  onChangeGoal(m);
+                }}
+                className="press h-7 px-2.5 rounded-full font-sans tabular-nums text-[11px] font-semibold cursor-pointer"
+                style={{
+                  background: dailyGoalMin === m ? 'var(--soft)' : 'var(--bg)',
+                  border: `1px solid ${dailyGoalMin === m ? 'var(--a1)' : 'var(--line)'}`,
+                  color: dailyGoalMin === m ? 'var(--ink)' : 'var(--muted)',
+                }}
+              >
+                {m / 60}h
+              </button>
+            ))}
+          </div>
+          <form
+            className="flex gap-2 mt-2.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!parsedGoal.minutes) {
+                setGoalError(L.customTimeInvalid);
+                return;
+              }
+              setGoalError(null);
+              onChangeGoal(parsedGoal.minutes);
+              setGoalInput('');
+            }}
+          >
+            <input
+              type="text"
+              dir="ltr"
+              value={goalInput}
+              onChange={(e) => setGoalInput(e.target.value)}
+              placeholder={L.customTimePh}
+              className="flex-1 h-9 rounded-xl px-3 text-xs font-sans tabular-nums"
+              style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
+            />
+            <button type="submit" className="primary-btn h-9 px-3.5 rounded-xl text-xs font-bold cursor-pointer">
+              {L.goalSaveBtn}
+            </button>
+          </form>
+          {goalInput.trim() && parsedGoal.minutes ? (
+            <div className="mt-1.5 text-[11px] font-medium" style={{ color: 'var(--a2)' }}>
+              ✦ {ar ? parsedGoal.previewAr : parsedGoal.previewEn}
+            </div>
+          ) : null}
+          {goalError && (
+            <div className="mt-1.5 text-[11px] font-medium" style={{ color: '#FDA4AF' }}>
+              {goalError}
+            </div>
+          )}
+        </div>
+
         {/* This Week Bar Chart with Visible Vertical Pill Tracks (Sat - Fri) */}
         <div className="card-panel col-span-2 p-4 rounded-2xl">
           <div className="flex justify-between items-baseline gap-2">
             <span className="font-ed text-lg font-semibold">{L.week}</span>
             <span dir="ltr" className="font-sans tabular-nums text-[11px] font-medium" style={{ color: 'var(--muted)' }}>
-              {weekSum.toFixed(1)}h · {weekAvg.toFixed(1)}h avg
+              {fmtMins(weekSum)} · {fmtMins(weekSum / 7)} {ar ? 'متوسط' : 'avg'}
             </span>
           </div>
           <div className="grid grid-cols-7 gap-2 mt-4">
-            {stats.weekHours.map((v, i) => {
-              const today = i === 6;
+            {stats.weekMinutes.map((v, i) => {
+              const today = i === stats.todayWeekIndex;
               const fillPct = v > 0 ? Math.max(10, Math.min(100, Math.round((v / max) * 100))) : 0;
               return (
                 <div key={i} className="flex flex-col items-center gap-1.5">
@@ -235,7 +317,7 @@ export function PulseTab({
                     className="font-sans tabular-nums text-[10px] font-medium"
                     style={{ color: today ? 'var(--a2)' : 'var(--muted)' }}
                   >
-                    {v.toFixed(1)}
+                    {v >= 60 ? `${(v / 60).toFixed(1)}h` : `${v}m`}
                   </span>
                   <div
                     className="w-full max-w-[24px] h-24 rounded-full overflow-hidden flex items-end p-[2px]"
@@ -323,7 +405,13 @@ export function PulseTab({
                 onRequireAuthForPhoto();
                 return;
               }
-              onUpdateAvatar(urlInput.trim() || null, avatarIdx);
+              const raw = urlInput.trim();
+              if (raw && !isValidHttpUrl(raw)) {
+                setPhotoError(L.errInvalidPhotoUrl);
+                return;
+              }
+              setPhotoError(null);
+              onUpdateAvatar(raw || null, avatarIdx);
             }}
             className="card-panel press h-9 px-3 rounded-xl text-[11px] font-bold cursor-pointer"
             style={{ color: 'var(--a2)', borderColor: 'var(--a1)' }}
@@ -331,6 +419,12 @@ export function PulseTab({
             {L.savePhotoBtn}
           </button>
         </div>
+
+        {photoError && (
+          <div className="mt-2 text-[11px] font-medium px-3 py-2 rounded-xl" style={{ background: 'rgba(244,63,94,0.14)', color: '#FDA4AF' }}>
+            {photoError}
+          </div>
+        )}
 
         <div className="flex items-center justify-center gap-2.5 mt-3">
           {AVATAR_PRESETS.map((av, idx) => (

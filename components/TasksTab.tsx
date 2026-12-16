@@ -5,6 +5,7 @@ import { ALL_LESSONS, extractYouTubeId } from '@/data/courses';
 import { TAGS, TXT } from '@/data/i18n';
 import { CommunityCourse, LangKey, LiveSkill, TaskItem, TaskTagKey } from '@/types/focuzzz';
 import { StandaloneCatMascot } from './MascotAndAvatars';
+import { isValidYouTubeUrl } from '@/lib/validation';
 import { MiniPlayerLesson } from './YouTubeMiniPlayer';
 
 export function TasksTab({
@@ -42,6 +43,7 @@ export function TasksTab({
   const [draftSkill, setDraftSkill] = useState('');
   const [draftLessonId, setDraftLessonId] = useState('');
   const [draftYtUrl, setDraftYtUrl] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
 
   const doneCount = tasks.filter((t) => t.done).length;
 
@@ -85,6 +87,7 @@ export function TasksTab({
     setDraftSkill(t.skill || '');
     setDraftLessonId(t.lessonId || '');
     setDraftYtUrl(t.ytUrl || '');
+    setFormError(null);
   };
 
   const handleAddNew = () => {
@@ -95,11 +98,26 @@ export function TasksTab({
     setDraftMin(25);
     setDraftSkill('');
     setDraftLessonId('');
-    setDraftYtUrl('');
+setDraftYtUrl('');
+    setFormError(null);
   };
 
   const commitEdit = () => {
-    if (!editingId || !draftTitle.trim()) return;
+    if (!editingId) return;
+    if (!draftTitle.trim()) {
+      setFormError(L.errTitleEmpty);
+      return;
+    }
+    const ytRaw = draftYtUrl.trim();
+    if (ytRaw && !isValidYouTubeUrl(ytRaw)) {
+      setFormError(L.errInvalidYt);
+      return;
+    }
+    if (draftLessonId && tasks.some((t) => t.id !== editingId && !t.done && t.lessonId === draftLessonId)) {
+      setFormError(L.errDuplicateLesson);
+      return;
+    }
+    setFormError(null);
     const existing = tasks.find((t) => t.id === editingId);
     onSaveTask({
       id: editingId,
@@ -192,6 +210,11 @@ export function TasksTab({
         className="h-9 rounded-xl px-3 text-xs"
         style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
       />
+      {formError && (
+        <div className="text-[11.5px] font-medium px-3 py-2 rounded-xl" style={{ background: 'rgba(244,63,94,0.14)', color: '#FDA4AF' }}>
+          {formError}
+        </div>
+      )}
       <div className="flex items-center gap-2 pt-1">
         <button type="button" onClick={commitEdit} className="primary-btn flex-1 h-9 rounded-xl text-xs font-bold cursor-pointer">
           {L.save}
@@ -266,7 +289,8 @@ export function TasksTab({
         {tasks.map((t) => {
           if (editingId === t.id) return <React.Fragment key={t.id}>{renderEditCard()}</React.Fragment>;
           const tg = TAGS.find((g) => g.k === t.tag) || TAGS[0];
-          const lesson = resolveLesson(t);
+          const resolved = resolveLesson(t);
+          const lesson = resolved && resolved.videoId ? resolved : null;
           const isActive = activeTaskId === t.id;
           return (
             <article

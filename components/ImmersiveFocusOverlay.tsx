@@ -33,6 +33,7 @@ export function ImmersiveFocusOverlay({
   elapsed,
   rem,
   taskTitle,
+  sessionType = 'focus',
   interruptions,
   wakeLockActive,
   onToggleWakeLock,
@@ -44,6 +45,7 @@ export function ImmersiveFocusOverlay({
   elapsed: number;
   rem: number;
   taskTitle: string;
+  sessionType?: 'focus' | 'break';
   interruptions: number;
   wakeLockActive: boolean;
   onToggleWakeLock: () => void;
@@ -206,7 +208,17 @@ export function ImmersiveFocusOverlay({
       <div className="relative z-10 flex flex-col items-center justify-center my-auto w-full">
         {/* Sleeping Cat Icon right above the clock ring */}
         <div className="mb-2" style={{ animation: 'catBob 4.2s ease-in-out infinite' }}>
-          <svg viewBox="0 0 128 112" width="74" height="64" aria-hidden="true">
+          <svg
+            viewBox="0 0 128 112"
+            width="74"
+            height="64"
+            aria-hidden="true"
+            style={{
+              filter: isLavender
+                ? 'drop-shadow(0 0 1.2px #4C1D95) drop-shadow(0 3px 5px rgba(76,29,149,0.35))'
+                : undefined,
+            }}
+          >
             <g transform="translate(96, 20)">
               <circle cx="0" cy="0" r="8" fill={accent2} />
               <circle cx="3.8" cy="-2" r="7.2" fill={isLavender ? '#F3EEFF' : '#111113'} />
@@ -340,7 +352,7 @@ export function ImmersiveFocusOverlay({
                 letterSpacing: isObsidian ? '0.2em' : '0.12em',
               }}
             >
-              {L.running}
+              {sessionType === 'break' ? L.onBreakStatus : L.running}
             </span>
             <div
               id="immersive-timer-clock"

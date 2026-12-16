@@ -9,36 +9,41 @@ export const SUBJECTS = [
   { key: 'ml', ar: 'تعلم الآلة', en: 'ML Basics', col: '#7DD3FC' },
 ] as const;
 
+/**
+ * Every video below was verified live via YouTube oEmbed (HTTP 200) and the durations
+ * were read from the real video metadata. Course totals are the exact sum of their lessons.
+ * Note: these are English-language videos; Arabic labels are translated titles.
+ */
 export const STRUCTURED_COURSES: StructuredCourse[] = [
   {
     id: 'sc-de',
     subjectKey: 'data-eng',
     title: {
-      ar: 'مقدمة شاملة في هندسة البيانات',
-      en: 'Complete Data Engineering Foundations',
+      ar: 'أساسيات هندسة البيانات: خارطة الطريق والنمذجة',
+      en: 'Data Engineering Foundations: Roadmap & Modeling',
     },
-    instructor: 'أكاديمية البيانات العربية · Data Eng',
-    level: { ar: 'مبتدئ ← متوسط', en: 'Beginner → Intermediate' },
-    totalDuration: '4h 15m',
-    playlistUrl: 'https://www.youtube.com/watch?v=qWNHsaszXRs',
+    instructor: 'techTFQ · Pragmatic Works',
+    level: { ar: 'مبتدئ', en: 'Beginner' },
+    totalDuration: '20m',
+    playlistUrl: 'https://www.youtube.com/watch?v=f1biHhDyoS4',
     lessons: [
       {
         id: 'ls-de-1',
-        videoId: 'qWNHsaszXRs',
-        title: { ar: 'ما هي هندسة البيانات وخارطة الطريق؟', en: 'What is Data Engineering & Roadmap' },
-        channel: 'Data Engineering Arabic',
-        duration: '24:15',
+        videoId: 'f1biHhDyoS4',
+        title: { ar: 'خارطة طريق مهندس البيانات 2026', en: 'Data Engineer Roadmap 2026' },
+        channel: 'techTFQ',
+        duration: '10:43',
         subjectKey: 'data-eng',
-        url: 'https://www.youtube.com/watch?v=qWNHsaszXRs',
+        url: 'https://www.youtube.com/watch?v=f1biHhDyoS4',
       },
       {
         id: 'ls-de-2',
-        videoId: 'bWIZqtlpouA',
-        title: { ar: 'تصميم مستودع البيانات Star Schema', en: 'Data Warehouse & Star Schema Design' },
-        channel: 'Data Engineering Arabic',
-        duration: '31:40',
+        videoId: 'mPnnygpy2lY',
+        title: { ar: 'مخطط النجمة Star Schema في 10 دقائق', en: 'Star Schema in 10 Minutes' },
+        channel: 'Pragmatic Works',
+        duration: '9:26',
         subjectKey: 'data-eng',
-        url: 'https://www.youtube.com/watch?v=bWIZqtlpouA',
+        url: 'https://www.youtube.com/watch?v=mPnnygpy2lY',
       },
     ],
   },
@@ -46,29 +51,29 @@ export const STRUCTURED_COURSES: StructuredCourse[] = [
     id: 'sc-sql',
     subjectKey: 'sql',
     title: {
-      ar: 'إتقان SQL و Window Functions بالعربي',
-      en: 'Mastering SQL Joins & Window Functions',
+      ar: 'SQL من الصفر ودوال النافذة',
+      en: 'SQL Full Course & Window Functions',
     },
-    instructor: 'Elzero / SQL Mastery Arabic',
+    instructor: 'freeCodeCamp.org · techTFQ',
     level: { ar: 'عملي تطبيقي', en: 'Hands-on' },
-    totalDuration: '3h 40m',
+    totalDuration: '4h 45m',
     playlistUrl: 'https://www.youtube.com/watch?v=HXV3zeQKqGY',
     lessons: [
       {
         id: 'ls-sql-1',
         videoId: 'HXV3zeQKqGY',
-        title: { ar: 'شرح SQL Joins و CTEs بأمثلة عملية', en: 'SQL Joins & CTEs Explained Simply' },
-        channel: 'SQL Mastery Arabic',
-        duration: '28:10',
+        title: { ar: 'كورس SQL كامل لقواعد البيانات للمبتدئين', en: 'SQL Tutorial – Full Database Course for Beginners' },
+        channel: 'freeCodeCamp.org',
+        duration: '4:20:39',
         subjectKey: 'sql',
         url: 'https://www.youtube.com/watch?v=HXV3zeQKqGY',
       },
       {
         id: 'ls-sql-2',
         videoId: 'Ww71knvhQ-s',
-        title: { ar: 'شرح دوال النافذة ROW_NUMBER و RANK', en: 'Window Functions: ROW_NUMBER & RANK' },
-        channel: 'SQL Mastery Arabic',
-        duration: '22:45',
+        title: { ar: 'دوال النافذة RANK و DENSE_RANK و LEAD/LAG', en: 'SQL Window Functions: RANK, DENSE_RANK, LEAD/LAG' },
+        channel: 'techTFQ',
+        duration: '24:54',
         subjectKey: 'sql',
         url: 'https://www.youtube.com/watch?v=Ww71knvhQ-s',
       },
@@ -78,29 +83,29 @@ export const STRUCTURED_COURSES: StructuredCourse[] = [
     id: 'sc-py',
     subjectKey: 'python',
     title: {
-      ar: 'بايثون و Pandas لتحليل وتنظيف البيانات',
+      ar: 'بايثون و Pandas لتحليل البيانات',
       en: 'Python & Pandas for Data Analysis',
     },
-    instructor: 'Codezilla / Python Data',
+    instructor: 'Keith Galli · freeCodeCamp.org',
     level: { ar: 'مبتدئ', en: 'Beginner' },
-    totalDuration: '5h 10m',
+    totalDuration: '5h 27m',
     playlistUrl: 'https://www.youtube.com/watch?v=vmEHCJofslg',
     lessons: [
       {
         id: 'ls-py-1',
         videoId: 'vmEHCJofslg',
-        title: { ar: 'تنظيف البيانات ومعالجة القيم المفقودة بـ Pandas', en: 'Cleaning Data & Missing Values with Pandas' },
-        channel: 'Python Arabic',
-        duration: '36:20',
+        title: { ar: 'تحليل البيانات بـ Pandas: قراءة وفلترة وتجميع', en: 'Complete Pandas Data Science Tutorial' },
+        channel: 'Keith Galli',
+        duration: '1:00:26',
         subjectKey: 'python',
         url: 'https://www.youtube.com/watch?v=vmEHCJofslg',
       },
       {
         id: 'ls-py-2',
         videoId: 'rfscVS0vtbw',
-        title: { ar: 'كتابة سكربتات Python سريعة لمعالجة CSV/JSON', en: 'Fast Python Scripts for CSV & JSON' },
-        channel: 'Python Arabic',
-        duration: '29:05',
+        title: { ar: 'كورس بايثون كامل للمبتدئين', en: 'Learn Python – Full Course for Beginners' },
+        channel: 'freeCodeCamp.org',
+        duration: '4:26:52',
         subjectKey: 'python',
         url: 'https://www.youtube.com/watch?v=rfscVS0vtbw',
       },
@@ -110,31 +115,31 @@ export const STRUCTURED_COURSES: StructuredCourse[] = [
     id: 'sc-etl',
     subjectKey: 'etl',
     title: {
-      ar: 'بناء خطوط ETL وجدولة Apache Airflow',
-      en: 'Building ETL Pipelines & Apache Airflow',
+      ar: 'خطوط ETL وجدولة Apache Airflow',
+      en: 'ETL Pipelines & Apache Airflow',
     },
-    instructor: 'Cloud & Pipelines Arabic',
+    instructor: 'Data Network · coder2j',
     level: { ar: 'متوسط', en: 'Intermediate' },
-    totalDuration: '3h 25m',
-    playlistUrl: 'https://www.youtube.com/watch?v=K9AnJ9_ZAXE',
+    totalDuration: '2h 33m',
+    playlistUrl: 'https://www.youtube.com/watch?v=R0nctNQh-Kg',
     lessons: [
       {
         id: 'ls-etl-1',
-        videoId: 'K9AnJ9_ZAXE',
-        title: { ar: 'بناء أول ETL Pipeline كامل من API إلى PostgreSQL', en: 'End-to-End ETL Pipeline: API to Postgres' },
-        channel: 'Pipelines Arabic',
-        duration: '34:50',
+        videoId: 'R0nctNQh-Kg',
+        title: { ar: 'بناء ETL Pipeline كامل بـ Python و PostgreSQL', en: 'End-to-End ETL Pipeline with Python & PostgreSQL' },
+        channel: 'Data Network',
+        duration: '32:26',
         subjectKey: 'etl',
-        url: 'https://www.youtube.com/watch?v=K9AnJ9_ZAXE',
+        url: 'https://www.youtube.com/watch?v=R0nctNQh-Kg',
       },
       {
         id: 'ls-etl-2',
-        videoId: '5peQZjNA_jo',
-        title: { ar: 'جدولة المهام وبناء DAGs في Apache Airflow', en: 'Scheduling DAGs with Apache Airflow' },
-        channel: 'Pipelines Arabic',
-        duration: '27:30',
+        videoId: 'K9AnJ9_ZAXE',
+        title: { ar: 'كورس Apache Airflow للمبتدئين', en: 'Airflow Tutorial for Beginners – Full Course' },
+        channel: 'coder2j',
+        duration: '2:01:12',
         subjectKey: 'etl',
-        url: 'https://www.youtube.com/watch?v=5peQZjNA_jo',
+        url: 'https://www.youtube.com/watch?v=K9AnJ9_ZAXE',
       },
     ],
   },
@@ -143,19 +148,19 @@ export const STRUCTURED_COURSES: StructuredCourse[] = [
     subjectKey: 'ml',
     title: {
       ar: 'أساسيات تعلم الآلة Machine Learning',
-      en: 'Machine Learning Basics & Workflows',
+      en: 'Machine Learning Basics',
     },
-    instructor: 'AI & ML Arabic',
-    level: { ar: 'مبتدئ ← متوسط', en: 'Beginner → Intermediate' },
-    totalDuration: '4h 00m',
+    instructor: 'freeCodeCamp.org',
+    level: { ar: 'مبتدئ', en: 'Beginner' },
+    totalDuration: '3h 53m',
     playlistUrl: 'https://www.youtube.com/watch?v=i_LwzRVP7bg',
     lessons: [
       {
         id: 'ls-ml-1',
         videoId: 'i_LwzRVP7bg',
-        title: { ar: 'مفاهيم Supervised Learning و Feature Engineering', en: 'Supervised Learning & Feature Engineering' },
-        channel: 'ML Arabic',
-        duration: '32:10',
+        title: { ar: 'تعلم الآلة للجميع: كورس كامل', en: 'Machine Learning for Everybody – Full Course' },
+        channel: 'freeCodeCamp.org',
+        duration: '3:53:53',
         subjectKey: 'ml',
         url: 'https://www.youtube.com/watch?v=i_LwzRVP7bg',
       },
@@ -165,20 +170,27 @@ export const STRUCTURED_COURSES: StructuredCourse[] = [
 
 export const ALL_LESSONS: YouTubeLesson[] = STRUCTURED_COURSES.flatMap((c) => c.lessons);
 
-/** Extracts an 11-char YouTube video ID from standard watch, youtu.be, shorts, or embed URLs. */
+/** Extracts an 11-char YouTube video ID from watch, youtu.be, shorts, live, or embed URLs. Returns '' if none. */
 export function extractYouTubeId(rawUrl: string): string {
   const url = (rawUrl || '').trim();
-  if (!url) return 'qWNHsaszXRs';
+  if (!url) return '';
   const patterns = [
     /[?&]v=([a-zA-Z0-9_-]{11})/,
     /youtu\.be\/([a-zA-Z0-9_-]{11})/,
     /youtube(?:-nocookie)?\.com\/embed\/([a-zA-Z0-9_-]{11})/,
     /youtube\.com\/shorts\/([a-zA-Z0-9_-]{11})/,
+    /youtube\.com\/live\/([a-zA-Z0-9_-]{11})/,
   ];
   for (const re of patterns) {
     const m = url.match(re);
     if (m?.[1]) return m[1];
   }
   if (/^[a-zA-Z0-9_-]{11}$/.test(url)) return url;
-  return 'qWNHsaszXRs';
+  return '';
+}
+
+/** Extracts a YouTube playlist id (`list=`) if present. Returns '' if none. */
+export function extractYouTubePlaylistId(rawUrl: string): string {
+  const m = (rawUrl || '').match(/[?&]list=([a-zA-Z0-9_-]{10,})/);
+  return m?.[1] || '';
 }

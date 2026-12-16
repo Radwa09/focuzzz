@@ -25,6 +25,7 @@ export interface FocusSessionRecord {
   title: string;
   durationSeconds: number;
   durationMin: number;
+  sessionType?: 'focus' | 'break';
   taskId?: string;
   skill?: string;
   completedAt: string;
@@ -37,6 +38,8 @@ export interface ComputedFocusStats {
   streakDays: number;
   longestStreak: number;
   weekHours: number[];
+  weekMinutes: number[];
+  todayWeekIndex: number;
   totalSessions: number;
 }
 
@@ -234,7 +237,7 @@ export async function signInWithGoogle() {
   if (!providers.google) {
     return {
       error:
-        'Google sign-in is not enabled on Pathly Supabase yet. Please sign in with Email/Password or Magic Link.',
+        'Google sign-in is not enabled on this Focuzzz backend yet. Please sign in with Email/Password or Magic Link.',
     };
   }
   const redirectTo = typeof window !== 'undefined' ? window.location.href.split('#')[0] : undefined;
@@ -289,6 +292,10 @@ export async function loadUserProfile(user: User): Promise<UserProfile> {
       await ensureUserProfileSynced(user, fallback.displayName, fallback.avatarUrl || null);
       return fallback;
     }
+    const savedLocalGoal = loadStore<number | null>(`daily_goal_${user.id}`, null);
+    const metaGoal = Number(meta.daily_goal_minutes) || 0;
+    const resolvedGoal =
+      Number(data.daily_goal_minutes) || metaGoal || savedLocalGoal || DEFAULT_DAILY_GOAL_MINUTES;
     return {
       id: user.id,
       email: data.email || user.email || '',
@@ -296,7 +303,7 @@ export async function loadUserProfile(user: User): Promise<UserProfile> {
       username: data.username || fallback.username,
       avatarUrl: data.avatar_url || data.avatar || data.photo_url || fallback.avatarUrl,
       avatarIdx: typeof data.avatar_idx === 'number' ? data.avatar_idx : fallback.avatarIdx,
-      dailyGoalMinutes: Number(data.daily_goal_minutes) || DEFAULT_DAILY_GOAL_MINUTES,
+      dailyGoalMinutes: resolvedGoal,
       isAdmin: Boolean(data.is_admin) || isPrimaryAdmin,
       createdAt: data.created_at || user.created_at,
       lastSeenAt: data.last_seen_at || new Date().toISOString(),
@@ -401,9 +408,12 @@ export async function loadAdminMonitorData(): Promise<{
 
     const minsByUser = new Map<string, number>();
     for (const s of (sessData || []) as any[]) {
+      if (s.session_type === 'break' || s.mode === 'break') continue;
       const uid = String(s.user_id || '');
-      const m = Math.max(1, Number(s.duration_minutes ?? Math.round((Number(s.duration_seconds) || 60) / 60)));
-      minsByUser.set(uid, (minsByUser.get(uid) || 0) + m);
+      const sec = Number(s.duration_seconds ?? (s.duration_minutes ? Number(s.duration_minutes) * 60 : 0));
+      if (sec < 60) continue;
+      const m = Number(s.duration_minutes ?? Math.floor(sec / 60));
+      minsByUser.set(uid, (minsByUser.get(uid) || 0) + Math.max(0, m));
     }
 
     const users: AdminUserSummary[] = ((profData || []) as any[]).map((p) => ({
@@ -563,7 +573,19 @@ export async function updateUserAvatar(
   return { error: lastError };
 }
 
-/** 2. Real Pathly `tracks` & `skills` (+ `skill_progress`) */
+export async function updateUserDailyGoal(user: User | null, minutes: number): Promise<void> {
+  const clamped = Math.max(15, Math.min(720, Math.round(minutes)));
+  saveStore(user ? `daily_goal_${user.id}` : 'guest_daily_goal', clamped);
+  if (!user) return;
+  const sb = getSupabaseClient();
+  if (!sb) return;
+  await Promise.all([
+    sb.auth.updateUser({ data: { daily_goal_minutes: clamped } }).catch(() => {}),
+    adaptiveWrite('profiles', 'update', { daily_goal_minutes: clamped, updated_at: new Date().toISOString() }, { match: { id: user.id } }),
+  ]);
+}
+
+/** 2. Real Focuzzz `tracks` & `skills` (+ `skill_progress`) */
 export async function loadPathlyTrackAndSkills(user: User | null): Promise<{
   track: LiveTrack | null;
   skills: LiveSkill[];
@@ -625,6 +647,12 @@ function localDateKey(iso: string): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+function isBreakSession(s: { sessionType?: string; title?: string; mode?: string }): boolean {
+  if (s.sessionType === 'break' || s.mode === 'break') return true;
+  const t = (s.title || '').toLowerCase();
+  return t.includes('short break') || t.includes('long break') || t.includes('استراحة');
+}
+
 export function computeFocusStats(
   sessions: FocusSessionRecord[],
   dailyGoalMinutes = DEFAULT_DAILY_GOAL_MINUTES
@@ -632,30 +660,42 @@ export function computeFocusStats(
   const now = new Date();
   const todayKey = localDateKey(now.toISOString());
 
-  let todayMinutes = 0;
-  let totalFocusMinutes = 0;
-  const dayMinutes = new Map<string, number>();
+  let todaySeconds = 0;
+  let totalFocusSeconds = 0;
+  let validFocusCount = 0;
+  const daySeconds = new Map<string, number>();
 
   for (const s of sessions) {
-    const mins = Math.max(1, Number(s.durationMin) || Math.round((Number(s.durationSeconds) || 60) / 60));
+    // Strictly exclude Break sessions and ultra-short (<60s) accidental sessions
+    if (isBreakSession(s)) continue;
+    const rawSec =
+      typeof s.durationSeconds === 'number' && s.durationSeconds > 0
+        ? s.durationSeconds
+        : Math.round((Number(s.durationMin) || 0) * 60);
+    if (rawSec < 60) continue;
+
+    validFocusCount++;
     const k = localDateKey(s.completedAt);
-    dayMinutes.set(k, (dayMinutes.get(k) || 0) + mins);
-    totalFocusMinutes += mins;
-    if (k === todayKey) todayMinutes += mins;
+    daySeconds.set(k, (daySeconds.get(k) || 0) + rawSec);
+    totalFocusSeconds += rawSec;
+    if (k === todayKey) todaySeconds += rawSec;
   }
+
+  const todayMinutes = Math.floor(todaySeconds / 60);
+  const totalFocusMinutes = Math.floor(totalFocusSeconds / 60);
 
   let streakDays = 0;
   const cursor = new Date(now);
-  if (!dayMinutes.has(todayKey)) {
+  if (!daySeconds.has(todayKey)) {
     cursor.setDate(cursor.getDate() - 1);
   }
-  while (dayMinutes.has(localDateKey(cursor.toISOString()))) {
+  while (daySeconds.has(localDateKey(cursor.toISOString()))) {
     streakDays++;
     cursor.setDate(cursor.getDate() - 1);
   }
 
   // Compute longest consecutive streak across all recorded days
-  const sortedDays = Array.from(dayMinutes.keys()).sort();
+  const sortedDays = Array.from(daySeconds.keys()).sort();
   let longestStreak = streakDays;
   let runLen = 0;
   let prevDayMs: number | null = null;
@@ -671,12 +711,17 @@ export function computeFocusStats(
     prevDayMs = curMs;
   }
 
+  // Dynamic calendar week aligned to Sat(0) -> Fri(6) using actual new Date().getDay()
+  const todayWeekIndex = (now.getDay() + 1) % 7;
+  const weekMinutes: number[] = [];
   const weekHours: number[] = [];
-  for (let i = 6; i >= 0; i--) {
+  for (let idx = 0; idx < 7; idx++) {
     const d = new Date(now);
-    d.setDate(d.getDate() - i);
-    const mins = dayMinutes.get(localDateKey(d.toISOString())) || 0;
-    weekHours.push(Number((mins / 60).toFixed(1)));
+    d.setDate(now.getDate() - todayWeekIndex + idx);
+    const secs = daySeconds.get(localDateKey(d.toISOString())) || 0;
+    const mins = Math.floor(secs / 60);
+    weekMinutes.push(mins);
+    weekHours.push(Number((mins / 60).toFixed(2)));
   }
 
   const goalPercent =
@@ -689,7 +734,9 @@ export function computeFocusStats(
     streakDays,
     longestStreak,
     weekHours,
-    totalSessions: sessions.length,
+    weekMinutes,
+    todayWeekIndex,
+    totalSessions: validFocusCount,
   };
 }
 
@@ -715,14 +762,20 @@ export async function loadStudySessions(user: User | null): Promise<FocusSession
       const endedIso = row.ended_at || row.completed_at || row.created_at || new Date().toISOString();
       const endedMs = new Date(endedIso).getTime();
       const derivedSec =
-        startedMs && endedMs > startedMs ? Math.max(60, Math.round((endedMs - startedMs) / 1000)) : 60;
+        startedMs && endedMs > startedMs ? Math.max(0, Math.round((endedMs - startedMs) / 1000)) : 0;
       const sec = Number(row.duration_seconds ?? (row.duration_minutes ? Number(row.duration_minutes) * 60 : derivedSec));
-      const min = Math.max(1, Number(row.duration_minutes ?? Math.round(sec / 60)));
+      const min = Number(row.duration_minutes ?? Math.floor(sec / 60));
+      const title = row.title || row.task_title || (row.mode === 'break' ? 'Break' : row.mode === 'pomodoro' ? 'Pomodoro Session' : 'Focus Session');
+      const sessionType: 'focus' | 'break' =
+        row.session_type === 'break' || row.mode === 'break' || isBreakSession({ title, mode: row.mode })
+          ? 'break'
+          : 'focus';
       return {
         id: String(row.id),
-        title: row.title || row.task_title || (row.mode === 'pomodoro' ? 'Pomodoro Session' : 'Focus Session'),
+        title,
         durationSeconds: sec,
         durationMin: min,
+        sessionType,
         taskId: row.task_id ? String(row.task_id) : undefined,
         skill: row.skill || row.skill_slug || (row.skill_id ? String(row.skill_id) : undefined),
         completedAt: endedIso,
@@ -746,45 +799,80 @@ export async function recordStudySession(
 ): Promise<{ sessions: FocusSessionRecord[]; dbError: string | null }> {
   const storeKey = user ? `sessions_${user.id}` : 'guest_sessions';
   const existing = loadStore<FocusSessionRecord[]>(storeKey, []);
-  const next = [record, ...existing];
+  const normalized: FocusSessionRecord = {
+    ...record,
+    sessionType: record.sessionType === 'break' ? 'break' : 'focus',
+  };
+  const next = [normalized, ...existing];
   saveStore(storeKey, next);
 
   if (!user) return { sessions: next, dbError: null };
 
-  const startedAt = new Date(new Date(record.completedAt).getTime() - record.durationSeconds * 1000).toISOString();
+  const startedAt = new Date(new Date(normalized.completedAt).getTime() - normalized.durationSeconds * 1000).toISOString();
   const isUuid = (v?: string) => Boolean(v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v));
+  const isBreak = normalized.sessionType === 'break';
 
-  // Matches exact live `study_sessions` columns (user_id, task_id, mode, started_at, ended_at)
-  // while adaptiveWrite strips any optional extra columns gracefully
+  // Matches exact live `study_sessions` columns while adaptiveWrite strips any optional extra columns gracefully
   const { error: dbError } = await adaptiveWrite('study_sessions', 'insert', {
     user_id: user.id,
-    ...(isUuid(record.taskId) ? { task_id: record.taskId } : {}),
-    mode: record.title.toLowerCase().includes('pomodoro') ? 'pomodoro' : 'focus',
+    ...(isUuid(normalized.taskId) ? { task_id: normalized.taskId } : {}),
+    mode: isBreak ? 'break' : normalized.title.toLowerCase().includes('pomodoro') ? 'pomodoro' : 'focus',
+    session_type: normalized.sessionType,
     started_at: startedAt,
-    ended_at: record.completedAt,
-    duration_seconds: record.durationSeconds,
-    duration_minutes: record.durationMin,
-    task_title: record.title,
+    ended_at: normalized.completedAt,
+    duration_seconds: normalized.durationSeconds,
+    duration_minutes: normalized.durationMin,
+    task_title: normalized.title,
     source: 'mobile',
   });
 
-  // Update `profiles.updated_at` (plus optional streak columns if present) via adaptiveWrite
-  const stats = computeFocusStats(next);
-  const nowIso = new Date().toISOString();
-  await adaptiveWrite(
-    'profiles',
-    'update',
-    {
-      updated_at: nowIso,
-      total_focus_minutes: stats.totalFocusMinutes,
-      current_streak: stats.streakDays,
-      longest_streak: stats.longestStreak,
-      last_seen_at: nowIso,
-    },
-    { match: { id: user.id } }
-  );
+  // Only update focus stats/streaks on profiles for non-break focus sessions
+  if (!isBreak) {
+    const stats = computeFocusStats(next);
+    const nowIso = new Date().toISOString();
+    await adaptiveWrite(
+      'profiles',
+      'update',
+      {
+        updated_at: nowIso,
+        total_focus_minutes: stats.totalFocusMinutes,
+        current_streak: stats.streakDays,
+        longest_streak: stats.longestStreak,
+        last_seen_at: nowIso,
+      },
+      { match: { id: user.id } }
+    );
+  }
 
   return { sessions: next, dbError };
+}
+
+/** Migrates local Guest focus sessions/streak & daily goal into the newly signed-in user's Supabase account */
+export async function migrateGuestSessionsToUser(
+  user: User,
+  existingUserSessions: FocusSessionRecord[]
+): Promise<{ sessions: FocusSessionRecord[]; migratedCount: number }> {
+  const guestSessions = loadStore<FocusSessionRecord[]>('guest_sessions', []);
+  const guestGoal = loadStore<number | null>('guest_daily_goal', null);
+  if (guestGoal && guestGoal !== DEFAULT_DAILY_GOAL_MINUTES) {
+    await updateUserDailyGoal(user, guestGoal);
+    saveStore('guest_daily_goal', null);
+  }
+  if (guestSessions.length === 0) return { sessions: existingUserSessions, migratedCount: 0 };
+
+  const existingKeys = new Set(existingUserSessions.map((s) => `${s.completedAt}|${s.durationSeconds}`));
+  const toMigrate = guestSessions.filter(
+    (gs) => !isBreakSession(gs) && gs.durationSeconds >= 60 && !existingKeys.has(`${gs.completedAt}|${gs.durationSeconds}`)
+  );
+
+  let merged = [...existingUserSessions];
+  for (const gs of toMigrate) {
+    const res = await recordStudySession(user, { ...gs, sessionType: 'focus' });
+    merged = res.sessions;
+  }
+
+  saveStore('guest_sessions', []);
+  return { sessions: merged, migratedCount: toMigrate.length };
 }
 
 /** 4. Strict Per-User `tasks` Table Sync + Guest-to-Auth Migration */
@@ -1270,7 +1358,7 @@ export async function loadRealFriends(user: User): Promise<FriendItem[]> {
     return (profs || []).map((p: any) => ({
       id: String(p.id),
       userId: String(p.id),
-      name: p.display_name || p.full_name || p.username || 'Pathly Peer',
+      name: p.display_name || p.full_name || p.username || 'Focuzzz Peer',
       handle: p.username ? `@${p.username}` : '',
       status: 'offline',
       sec: 0,
@@ -1295,7 +1383,7 @@ export async function addFriendByHandle(user: User, query: string): Promise<{ ok
       .limit(1)
       .maybeSingle();
     if (findErr) return { ok: false, error: findErr.message };
-    if (!found?.id) return { ok: false, error: 'User not found in Pathly' };
+    if (!found?.id) return { ok: false, error: 'User not found in Focuzzz' };
     const { error: insErr } = await sb
       .from('friendships')
       .insert({ user_id: user.id, friend_id: found.id, status: 'pending' });
@@ -1350,7 +1438,7 @@ export async function loadSyncedCourses(user: User | null): Promise<CommunityCou
       title: r.title || 'Course',
       desc: r.description || r.desc || '',
       cat: r.category || r.cat || 'Study',
-      author: r.author_name || r.author || 'Community',
+      author: String(r.author_name || r.author || 'Focuzzz Community').replace(/Pathly/gi, 'Focuzzz'),
       isPublic: r.is_public !== false,
       enrolled: enrolledSet.has(String(r.id)) || Boolean(user && r.user_id === user.id),
       dur: r.duration || r.dur || 'YouTube',

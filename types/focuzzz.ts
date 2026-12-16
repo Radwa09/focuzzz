@@ -190,6 +190,7 @@ export interface PrivacySettings {
 export interface SessionReceipt {
   title: string;
   min: number;
+  durationSec?: number;
   streak: number;
   time: string;
   shared: boolean;

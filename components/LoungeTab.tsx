@@ -334,7 +334,7 @@ export function LoungeTab({
             <div className="min-w-0">
               <h1 className="font-ed text-[23px] font-semibold leading-tight m-0 truncate">{activeRoom.name}</h1>
               <div className="text-[11.5px] mt-0.5" style={{ color: 'var(--muted)' }}>
-                {activeCount} {L.studyingNow} · {members.length}/{activeRoom.maxMembers}
+                <span dir="ltr" className="tabular-nums">{activeCount}</span>{'\u00A0'}{L.studyingNow} · {members.length}/{activeRoom.maxMembers}
               </div>
             </div>
             <button
@@ -427,7 +427,7 @@ export function LoungeTab({
             <div className="card-panel mt-3.5 p-4 rounded-2xl">
               <div className="text-sm font-bold">{L.prodTitle}</div>
               <div className="text-xs mt-0.5" style={{ color: 'var(--muted)' }}>
-                {activeCount} {L.studyingNow}
+                <span dir="ltr" className="tabular-nums">{activeCount}</span>{'\u00A0'}{L.studyingNow}
               </div>
               <div className="mt-3.5 flex flex-col gap-2.5">
                 {sorted.map((m) => (

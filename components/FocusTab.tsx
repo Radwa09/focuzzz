@@ -34,6 +34,7 @@ export function FocusTab({
   rem,
   run,
   stopped,
+  sessionType,
   mood,
   lofi,
   ambientVol,
@@ -75,6 +76,7 @@ export function FocusTab({
   rem: number;
   run: boolean;
   stopped: boolean;
+  sessionType: 'focus' | 'break';
   mood: MoodKey;
   lofi: boolean;
   ambientVol: number;
@@ -138,7 +140,8 @@ export function FocusTab({
   const hasActiveFocus = !!(activeTask || activeSkill);
   const activeTitle = activeTask ? activeTask.title : activeSkill || '';
   const activeTag = activeTask ? TAGS.find((g) => g.k === activeTask.tag) || TAGS[0] : null;
-  const statusText = run ? L.running : stopped ? L.stopped : L.ready;
+  const isBreak = sessionType === 'break';
+  const statusText = run ? (isBreak ? L.onBreakStatus : L.running) : stopped ? L.stopped : L.ready;
   const curThemeObj = THEMES.find((t) => t.k === theme) || THEMES[0];
 
   const renderControls = () => {
@@ -544,7 +547,7 @@ export function FocusTab({
 
           <div className="relative z-10">
             <div className="mb-1">
-              <StandaloneCatMascot mode={run ? 'study' : 'sleep'} compact />
+              <StandaloneCatMascot mode={run && !isBreak ? 'study' : 'sleep'} compact />
             </div>
             {/* Frosted Glass Dial on Study Violet; Original Clean Minimal Dial on the 4 Dark Themes */}
             <div
@@ -755,7 +758,7 @@ export function FocusTab({
           <div className="min-w-0">
             <div className="text-[12.5px] font-semibold truncate">{activeRoomName || L.noActiveRoom}</div>
             <div className="text-[11px]" style={{ color: 'var(--muted)' }}>
-              {members.filter((m) => m.active).length} {L.studyingNow}
+              <span dir="ltr" className="tabular-nums">{members.filter((m) => m.active).length}</span>{'\u00A0'}{L.studyingNow}
             </div>
           </div>
         </div>

@@ -111,6 +111,11 @@
   --clock-font: 'Inter', 'IBM Plex Sans Arabic', sans-serif;
 }
 
+/* Sleeping/studying cat: darker violet outline + soft shadow so the cream mascot stands out on light Study Violet */
+[data-theme='lavender'] svg[data-mascot-mode] {
+  filter: drop-shadow(0 0 1.2px #4c1d95) drop-shadow(0 3px 5px rgba(76, 29, 149, 0.35));
+}
+
 [data-theme='lavender'] .card-panel {
   box-shadow: 0 4px 16px rgba(109, 40, 217, 0.06);
 }
@@ -173,7 +178,7 @@ body {
   padding-right: max(env(safe-area-inset-right, 0px), 16px);
 }
 .pb-nav-scroll {
-  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px));
 }
 .bottom-nav-safe {
   bottom: max(env(safe-area-inset-bottom, 0px), 12px);

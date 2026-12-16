@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
-import { extractYouTubeId } from '@/data/courses';
+import { extractYouTubeId, extractYouTubePlaylistId } from '@/data/courses';
+import { formatDurationHuman } from '@/lib/focusEngine';
+import { isValidYouTubeUrl, isValidHttpUrl } from '@/lib/validation';
 import { THEMES, TXT } from '@/data/i18n';
 import {
   CommunityCourse,
@@ -87,14 +89,6 @@ export function Modals({
     !!receipt || themeSheetOpen || uploadCourseOpen || friendsModalOpen || roomsModalOpen || !!openSkill;
   if (!anyOpen) return null;
 
-  const isValidHttpUrl = (raw: string): boolean => {
-    try {
-      const u = new URL(raw);
-      return (u.protocol === 'https:' || u.protocol === 'http:') && u.hostname.includes('.');
-    } catch {
-      return false;
-    }
-  };
 
   const handleUploadSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -104,7 +98,7 @@ export function Modals({
       return;
     }
     const rawUrl = ucUrl.trim();
-    if (!rawUrl || !isValidHttpUrl(rawUrl)) {
+    if (!rawUrl || !isValidYouTubeUrl(rawUrl)) {
       setUcError(
         lang === 'ar'
           ? 'يرجى إدخال رابط يوتيوب أو درس صحيح يبدأ بـ https://'
@@ -130,7 +124,7 @@ export function Modals({
       enrolled: true,
       dur: 'YouTube',
       url: rawUrl,
-      videoId: extractYouTubeId(rawUrl),
+      videoId: extractYouTubeId(rawUrl) || (extractYouTubePlaylistId(rawUrl) ? `list:${extractYouTubePlaylistId(rawUrl)}` : ''),
       res: ucRes.trim() || undefined,
     });
     setUcTitle('');
@@ -180,7 +174,7 @@ export function Modals({
             <div className="flex justify-between gap-2">
               <span style={{ color: 'var(--muted)' }}>{L.ticketDur}</span>
               <span className="font-mono-ed font-bold" style={{ color: 'var(--a2)' }}>
-                {receipt.min} {L.min}
+                {formatDurationHuman(receipt.durationSec ?? receipt.min * 60, lang)}
               </span>
             </div>
             <div className="flex justify-between gap-2">
@@ -316,7 +310,7 @@ export function Modals({
               ✕
             </button>
           </div>
-          <form onSubmit={handleUploadSubmit} className="mt-4 flex flex-col gap-2.5">
+          <form onSubmit={handleUploadSubmit} noValidate className="mt-4 flex flex-col gap-2.5">
             <input
               type="text"
               required
