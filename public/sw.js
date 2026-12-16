@@ -1,4 +1,4 @@
-const CACHE_NAME = 'focuzzz-pwa-v7';
+const CACHE_NAME = 'focuzzz-pwa-v8';
 const PRECACHE_URLS = ['/', '/manifest.json', '/logo.png', '/timer-bg.png', '/favicon.ico', '/icon.svg', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -48,7 +48,18 @@ self.addEventListener('fetch', (event) => {
 // Handle local notification display requests posted from the client
 self.addEventListener('message', (event) => {
   const data = event.data;
-  if (!data || data.type !== 'SHOW_FOCUS_NOTIFICATION') return;
+  if (!data) return;
+  if (data.type === 'CLOSE_FOCUS_NOTIFICATION') {
+    const tag = data.tag || 'focuzzz-ongoing';
+    event.waitUntil(
+      self.registration
+        .getNotifications({ tag })
+        .then((list) => list.forEach((n) => n.close()))
+        .catch(() => {})
+    );
+    return;
+  }
+  if (data.type !== 'SHOW_FOCUS_NOTIFICATION') return;
   const title = data.title || 'Focuzzz';
   const options = {
     body: data.body || '',

@@ -51,6 +51,8 @@ import {
   PersistedTimerState,
   WakeLockController,
   acquireScreenWakeLock,
+  cancelAllTimerNotifications,
+  cancelOngoingTimerNotification,
   cancelSessionCompletionNotification,
   clearPersistedTimer,
   computeTimerSnapshot,
@@ -61,6 +63,7 @@ import {
   requestNotificationPermission,
   savePersistedTimer,
   scheduleSessionCompletionNotification,
+  showOngoingTimerNotification,
 } from '@/lib/focusEngine';
 import { loadStore, saveStore } from '@/lib/storage';
 import { PATHLY_APP_ORIGIN, getSupabaseClient } from '@/lib/supabase';
@@ -204,9 +207,12 @@ export function FocuzzzApp() {
   const loggedLoginRef = useRef<string | null>(null);
   const loggedRoomJoinRef = useRef<string | null>(null);
   const runRef = useRef(run);
+  const tasksRef = useRef(tasks);
+  const isBackgroundedRef = useRef(false);
   const autoMuteRef = useRef(privacy.autoMuteChat);
   const strictFocusLockRef = useRef(privacy.strictFocusLock);
   runRef.current = run;
+  tasksRef.current = tasks;
   autoMuteRef.current = privacy.autoMuteChat;
   strictFocusLockRef.current = privacy.strictFocusLock;
 
@@ -618,6 +624,7 @@ export function FocuzzzApp() {
 
   // 5. Hydrate persisted timestamp timer on mount (survives reloads & device sleep)
   useEffect(() => {
+    cancelOngoingTimerNotification().catch(() => {});
     const saved = loadPersistedTimer();
     if (!saved) return;
     timerStateRef.current = saved;
@@ -634,6 +641,14 @@ export function FocuzzzApp() {
     } else {
       setRun(saved.run);
       setStopped(saved.stopped);
+      if (saved.run && saved.mode !== 'up' && saved.targetDurationMs !== null) {
+        const remMs = Math.max(1000, saved.targetDurationMs - snap.totalElapsedMs);
+        scheduleSessionCompletionNotification(
+          Date.now() + remMs,
+          TXT[lang].sessionCompleteTitle,
+          TXT[lang].sessionCompleteBody
+        ).catch(() => {});
+      }
     }
   }, []);
 
@@ -657,7 +672,8 @@ export function FocuzzzApp() {
     skill?: string | null;
   }) => {
     finishingRef.current = false;
-    requestNotificationPermission().catch(() => {});
+    // Immediately check & request notification permission inside the Start click gesture
+    const permPromise = requestNotificationPermission();
     const cur = timerStateRef.current;
     const nextMode = overrides?.nextMode !== undefined ? overrides.nextMode : cur.mode;
     const reset = Boolean(overrides?.resetElapsed);
@@ -680,23 +696,52 @@ export function FocuzzzApp() {
       wasInterrupted: reset ? false : cur.wasInterrupted,
     });
 
-    // Schedule native OS-level background completion notification for countdown sessions
-    if (nextTargetMs !== null) {
-      const remainingMs = Math.max(1000, nextTargetMs - nextPausedMs);
-      scheduleSessionCompletionNotification(
-        now + remainingMs,
-        TXT[lang].sessionCompleteTitle,
-        TXT[lang].sessionCompleteBody
-      ).catch(() => {});
-    } else {
-      cancelSessionCompletionNotification().catch(() => {});
-    }
+    isBackgroundedRef.current = false;
+    cancelOngoingTimerNotification().catch(() => {});
+
+    // Once permission check/dialog resolves, schedule exact completion alarm (and ongoing banner if backgrounded)
+    permPromise
+      .then((granted) => {
+        if (!granted) return;
+        const latest = timerStateRef.current;
+        if (!latest.run) return;
+        const snap = computeTimerSnapshot(latest, Date.now());
+        if (latest.mode !== 'up' && latest.targetDurationMs !== null) {
+          const remainingMs = Math.max(1000, latest.targetDurationMs - snap.totalElapsedMs);
+          scheduleSessionCompletionNotification(
+            Date.now() + remainingMs,
+            TXT[lang].sessionCompleteTitle,
+            TXT[lang].sessionCompleteBody
+          ).catch(() => {});
+        } else {
+          cancelSessionCompletionNotification().catch(() => {});
+        }
+
+        if (isBackgroundedRef.current || (typeof document !== 'undefined' && document.hidden)) {
+          const taskLabel =
+            (latest.activeTaskId ? tasksRef.current.find((t) => t.id === latest.activeTaskId)?.title : '') ||
+            latest.activeSkill ||
+            (lang === 'ar' ? 'تركيز حر' : 'Free Focus');
+          const endTs =
+            latest.mode !== 'up' && latest.targetDurationMs !== null
+              ? Date.now() + Math.max(1000, latest.targetDurationMs - snap.totalElapsedMs)
+              : null;
+          showOngoingTimerNotification({
+            lang,
+            taskLabel,
+            mode: latest.mode,
+            elapsedSec: snap.elapsedSec,
+            endTimestampMs: endTs,
+          }).catch(() => {});
+        }
+      })
+      .catch(() => {});
   };
 
   const pauseActiveTimer = () => {
     const cur = timerStateRef.current;
     if (!cur.run) return;
-    cancelSessionCompletionNotification().catch(() => {});
+    cancelAllTimerNotifications().catch(() => {});
     const snap = computeTimerSnapshot(cur, Date.now());
     commitTimerState({
       ...cur,
@@ -709,7 +754,7 @@ export function FocuzzzApp() {
 
   const resetActiveTimer = (nextMode: TimerMode = mode) => {
     finishingRef.current = false;
-    cancelSessionCompletionNotification().catch(() => {});
+    cancelAllTimerNotifications().catch(() => {});
     clearPersistedTimer();
     const targetMs = nextMode === 'up' ? null : nextMode * 60_000;
     timerStateRef.current = {
@@ -792,7 +837,7 @@ export function FocuzzzApp() {
 
       if (snap.finished && !finishingRef.current) {
         finishingRef.current = true;
-        cancelSessionCompletionNotification().catch(() => {});
+        cancelAllTimerNotifications().catch(() => {});
         commitTimerState({
           ...cur,
           run: false,
@@ -801,10 +846,12 @@ export function FocuzzzApp() {
           pausedElapsedMs: cur.targetDurationMs ?? snap.totalElapsedMs,
         });
         playCozyChime();
-        dispatchFocusNotification(TXT[lang].sessionCompleteTitle, TXT[lang].sessionCompleteBody, {
-          tag: 'focuzzz-complete',
-          urgent: true,
-        });
+        if (!fromResume || !Capacitor.isNativePlatform()) {
+          dispatchFocusNotification(TXT[lang].sessionCompleteTitle, TXT[lang].sessionCompleteBody, {
+            tag: 'focuzzz-complete',
+            urgent: true,
+          });
+        }
         if (fromResume) {
           showToast(TXT[lang].autoFinishedToast);
         }
@@ -831,8 +878,40 @@ export function FocuzzzApp() {
     };
 
     const handleBackgrounded = () => {
+      if (isBackgroundedRef.current) return;
+      isBackgroundedRef.current = true;
       stopTicker();
       const cur = timerStateRef.current;
+      if (cur.run) {
+        const snap = computeTimerSnapshot(cur, Date.now());
+        if (!snap.finished) {
+          const taskLabel =
+            (cur.activeTaskId ? tasksRef.current.find((t) => t.id === cur.activeTaskId)?.title : '') ||
+            cur.activeSkill ||
+            (lang === 'ar' ? 'تركيز حر' : 'Free Focus');
+          const endTimestampMs =
+            cur.mode !== 'up' && cur.targetDurationMs !== null
+              ? Date.now() + Math.max(1000, cur.targetDurationMs - snap.totalElapsedMs)
+              : null;
+
+          showOngoingTimerNotification({
+            lang,
+            taskLabel,
+            mode: cur.mode,
+            elapsedSec: snap.elapsedSec,
+            endTimestampMs,
+          }).catch(() => {});
+
+          if (endTimestampMs !== null) {
+            scheduleSessionCompletionNotification(
+              endTimestampMs,
+              TXT[lang].sessionCompleteTitle,
+              TXT[lang].sessionCompleteBody
+            ).catch(() => {});
+          }
+        }
+      }
+
       // Optional Strict Focus Lock (OFF by default): only remind/log if user opted in
       if (cur.run && strictFocusLockRef.current) {
         const updated: PersistedTimerState = {
@@ -851,6 +930,8 @@ export function FocuzzzApp() {
     };
 
     const handleForegrounded = () => {
+      isBackgroundedRef.current = false;
+      cancelOngoingTimerNotification().catch(() => {});
       tickFromClock(true);
       startTicker();
       const cur = timerStateRef.current;
@@ -870,6 +951,8 @@ export function FocuzzzApp() {
     };
 
     const handleWindowFocus = () => {
+      isBackgroundedRef.current = false;
+      cancelOngoingTimerNotification().catch(() => {});
       tickFromClock(true);
     };
 

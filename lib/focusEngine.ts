@@ -5,30 +5,44 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import { TimerMode } from '@/types/focuzzz';
 
 const TIMER_STORAGE_KEY = 'focuzzz_active_timer_v2';
-const FOCUZZZ_CHANNEL_ID = 'focuzzz-timer';
+export const FOCUZZZ_CHANNEL_ID = 'focuzzz-timer';
 const COMPLETION_NOTIF_ID = 1001;
 const REMINDER_NOTIF_ID = 1002;
 const TEST_NOTIF_ID = 1003;
+const ONGOING_NOTIF_ID = 1004;
+const SMALL_ICON_NAME = 'ic_stat_focuzzz';
 
 let channelCreated = false;
 
 export type NotifPermState = 'granted' | 'denied' | 'prompt';
 
 /**
- * Create a high-importance Android notification channel on startup so Android 8+
- * displays heads-up notifications with sound and vibration.
+ * Create (and repair if needed) the high-importance Android notification channel `focuzzz-timer`
+ * so Android 8+ displays heads-up notifications with the OS default notification sound & vibration.
  */
 export async function ensureNotificationChannel(): Promise<void> {
   if (typeof window === 'undefined' || !Capacitor.isNativePlatform() || channelCreated) return;
   try {
+    // Repair any older channel that pointed to a non-existent res/raw/default URI
+    try {
+      const existing = await LocalNotifications.listChannels();
+      const ch = existing.channels?.find((c) => c.id === FOCUZZZ_CHANNEL_ID);
+      if (ch && typeof ch.sound === 'string' && ch.sound.includes('/raw/default')) {
+        await LocalNotifications.deleteChannel({ id: FOCUZZZ_CHANNEL_ID });
+      }
+    } catch {
+      // Ignore listChannels errors
+    }
+
     await LocalNotifications.createChannel({
       id: FOCUZZZ_CHANNEL_ID,
       name: 'Focuzzz Focus Timer',
-      description: 'Focus session completions and study reminders',
+      description: 'Active timer status, session completions, and focus reminders',
       importance: 5,
       visibility: 1,
-      sound: 'default',
       vibration: true,
+      lights: true,
+      lightColor: '#E06D53',
     });
     channelCreated = true;
   } catch {
@@ -256,11 +270,16 @@ export async function requestNotificationPermission(): Promise<boolean> {
   if (typeof window === 'undefined') return false;
   if (Capacitor.isNativePlatform()) {
     try {
-      await ensureNotificationChannel();
       const check = await LocalNotifications.checkPermissions();
-      if (check.display === 'granted') return true;
-      const req = await LocalNotifications.requestPermissions();
-      return req.display === 'granted';
+      let granted = check.display === 'granted';
+      if (!granted) {
+        const req = await LocalNotifications.requestPermissions();
+        granted = req.display === 'granted';
+      }
+      if (granted) {
+        await ensureNotificationChannel();
+      }
+      return granted;
     } catch {
       return false;
     }
@@ -269,6 +288,7 @@ export async function requestNotificationPermission(): Promise<boolean> {
   if (Notification.permission === 'granted') return true;
   if (Notification.permission === 'denied') return false;
   try {
+    // Call Notification.requestPermission() directly without any preceding await to preserve user-gesture context
     const res = await Notification.requestPermission();
     return res === 'granted';
   } catch {
@@ -279,6 +299,7 @@ export async function requestNotificationPermission(): Promise<boolean> {
 /**
  * Schedule an exact OS-level background notification for countdown completion
  * via @capacitor/local-notifications (fires reliably even when locked/backgrounded).
+ * Assumes permission was already checked/requested by caller or requests if needed.
  */
 export async function scheduleSessionCompletionNotification(
   fireAtMs: number,
@@ -288,9 +309,9 @@ export async function scheduleSessionCompletionNotification(
   if (typeof window === 'undefined' || fireAtMs <= Date.now()) return;
   if (!Capacitor.isNativePlatform()) return;
   try {
+    const check = await LocalNotifications.checkPermissions();
+    if (check.display !== 'granted') return;
     await ensureNotificationChannel();
-    const granted = await requestNotificationPermission();
-    if (!granted) return;
     await LocalNotifications.cancel({ notifications: [{ id: COMPLETION_NOTIF_ID }] }).catch(() => {});
     await LocalNotifications.schedule({
       notifications: [
@@ -300,23 +321,151 @@ export async function scheduleSessionCompletionNotification(
           title,
           body,
           schedule: { at: new Date(fireAtMs), allowWhileIdle: true },
-          sound: 'default',
-          smallIcon: 'ic_launcher',
+          isExactNotification: true,
+          isExactMandatory: false,
+          foreground: true,
+          autoCancel: true,
+          smallIcon: SMALL_ICON_NAME,
+          iconColor: '#E06D53',
         },
       ],
     });
   } catch {
-    // Graceful fallback if OS restricts exact alarms
+    // Fallback to standard schedule if exact/allowWhileIdle throws on restricted OEMs
+    try {
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id: COMPLETION_NOTIF_ID,
+            channelId: FOCUZZZ_CHANNEL_ID,
+            title,
+            body,
+            schedule: { at: new Date(fireAtMs) },
+            isExactNotification: false,
+            smallIcon: SMALL_ICON_NAME,
+            iconColor: '#E06D53',
+          },
+        ],
+      });
+    } catch {
+      // Ignore
+    }
   }
 }
 
 export async function cancelSessionCompletionNotification(): Promise<void> {
   if (typeof window === 'undefined' || !Capacitor.isNativePlatform()) return;
   try {
-    await LocalNotifications.cancel({ notifications: [{ id: COMPLETION_NOTIF_ID }] });
+    await LocalNotifications.cancel({ notifications: [{ id: COMPLETION_NOTIF_ID }] }).catch(() => {});
   } catch {
     // Ignore
   }
+}
+
+/**
+ * Show an immediate ongoing/active background notification ("Focuzzz • Timer Running")
+ * on channel `focuzzz-timer` whenever the running timer moves to the background.
+ */
+export async function showOngoingTimerNotification(opts: {
+  lang: 'ar' | 'en';
+  taskLabel: string;
+  mode: TimerMode;
+  elapsedSec: number;
+  endTimestampMs: number | null;
+}): Promise<void> {
+  if (typeof window === 'undefined') return;
+  const { lang, taskLabel, mode, elapsedSec, endTimestampMs } = opts;
+  const cleanLabel = taskLabel.trim() || (lang === 'ar' ? 'تركيز حر' : 'Free Focus');
+  const title = lang === 'ar' ? 'Focuzzz • المؤقت يعمل الآن' : 'Focuzzz • Timer Running';
+
+  let body = '';
+  if (mode !== 'up' && endTimestampMs && endTimestampMs > Date.now()) {
+    const endDate = new Date(endTimestampMs);
+    const hh = String(endDate.getHours()).padStart(2, '0');
+    const mm = String(endDate.getMinutes()).padStart(2, '0');
+    const remMin = Math.max(1, Math.ceil((endTimestampMs - Date.now()) / 60_000));
+    body =
+      lang === 'ar'
+        ? `${cleanLabel} • ينتهي الساعة ${hh}:${mm} (متبقي ${remMin} د)`
+        : `${cleanLabel} • Ends at ${hh}:${mm} (${remMin}m left)`;
+  } else {
+    const elMin = Math.floor(Math.max(0, elapsedSec) / 60);
+    body =
+      lang === 'ar'
+        ? `${cleanLabel} • عدّ تصاعدي نشط (${elMin} د)`
+        : `${cleanLabel} • Count-up active (${elMin}m elapsed)`;
+  }
+
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const check = await LocalNotifications.checkPermissions();
+      if (check.display !== 'granted') return;
+      await ensureNotificationChannel();
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id: ONGOING_NOTIF_ID,
+            channelId: FOCUZZZ_CHANNEL_ID,
+            title,
+            body,
+            ongoing: true,
+            autoCancel: false,
+            isExactNotification: false,
+            silent: true,
+            smallIcon: SMALL_ICON_NAME,
+            iconColor: '#E06D53',
+          },
+        ],
+      });
+      return;
+    } catch {
+      // Fall through to web fallback
+    }
+  }
+
+  await dispatchFocusNotification(title, body, { tag: 'focuzzz-ongoing', urgent: false });
+}
+
+/**
+ * Dismiss/cancel the ongoing background timer notification when returning to foreground,
+ * pausing, resetting, or completing the session.
+ */
+export async function cancelOngoingTimerNotification(): Promise<void> {
+  if (typeof window === 'undefined') return;
+
+  if (Capacitor.isNativePlatform()) {
+    try {
+      await LocalNotifications.cancel({ notifications: [{ id: ONGOING_NOTIF_ID }] }).catch(() => {});
+      await LocalNotifications.removeDeliveredNotificationsById({ ids: [ONGOING_NOTIF_ID] }).catch(() => {});
+    } catch {
+      // Ignore
+    }
+  }
+
+  try {
+    if ('serviceWorker' in navigator) {
+      if (navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage({
+          type: 'CLOSE_FOCUS_NOTIFICATION',
+          tag: 'focuzzz-ongoing',
+        });
+      }
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg && typeof reg.getNotifications === 'function') {
+        const list = await reg.getNotifications({ tag: 'focuzzz-ongoing' });
+        list.forEach((n) => n.close());
+      }
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+export async function cancelAllTimerNotifications(): Promise<void> {
+  await Promise.all([
+    cancelOngoingTimerNotification(),
+    cancelSessionCompletionNotification(),
+  ]);
 }
 
 export async function sendTestFocusNotification(lang: 'ar' | 'en'): Promise<boolean> {
@@ -338,9 +487,11 @@ export async function sendTestFocusNotification(lang: 'ar' | 'en'): Promise<bool
             channelId: FOCUZZZ_CHANNEL_ID,
             title,
             body,
-            schedule: { at: new Date(Date.now() + 500), allowWhileIdle: true },
-            sound: 'default',
-            smallIcon: 'ic_launcher',
+            isExactNotification: false,
+            foreground: true,
+            autoCancel: true,
+            smallIcon: SMALL_ICON_NAME,
+            iconColor: '#E06D53',
           },
         ],
       });
@@ -377,9 +528,11 @@ export async function dispatchFocusNotification(
             channelId: FOCUZZZ_CHANNEL_ID,
             title,
             body,
-            schedule: { at: new Date(Date.now() + 250), allowWhileIdle: true },
-            sound: 'default',
-            smallIcon: 'ic_launcher',
+            isExactNotification: false,
+            foreground: true,
+            autoCancel: true,
+            smallIcon: SMALL_ICON_NAME,
+            iconColor: '#E06D53',
           },
         ],
       });
