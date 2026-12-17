@@ -77,6 +77,7 @@ sleep 5
 progress diag
 echo "::warning::EMULATOR_DIAG prefs=$($ADB shell "run-as $PKG cat shared_prefs/focuzzz_focus_blocker.xml" 2>&1 | tr '\n' ' ' | head -c 300)"
 echo "::warning::EMULATOR_DIAG a11y=$($ADB shell settings get secure enabled_accessibility_services 2>&1 | tr -d '\r')"
+echo "::warning::EMULATOR_DIAG a11y-dump=$($ADB shell dumpsys accessibility 2>/dev/null | head -30 | tr '\n' '|' | head -c 900)"
 echo "::warning::EMULATOR_DIAG logcat=$($ADB logcat -d 2>/dev/null | grep -iE "focuzzz|accessibility" | tail -8 | tr '\n' '|' | head -c 700)"
 
 # Open the blocked app; the blocker should replace it with BlockActivity.
