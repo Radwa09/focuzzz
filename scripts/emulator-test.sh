@@ -88,17 +88,21 @@ $ADB shell appops set --uid $PKG ACCESS_RESTRICTED_SETTINGS allow 2>/dev/null
 $ADB shell "settings put secure enabled_accessibility_services '$PKG/$PKG.FocusBlockerService'"
 $ADB shell settings put secure accessibility_enabled 1
 echo "::warning::EMULATOR_DIAG a11y-after-put=$($ADB shell settings get secure enabled_accessibility_services 2>&1 | tr -d '\r')"
-sleep 5
+sleep 10
 
 progress diag
 echo "::warning::EMULATOR_DIAG prefs=$($ADB shell "run-as $PKG cat shared_prefs/focuzzz_focus_blocker.xml" 2>&1 | tr '\n' ' ' | head -c 300)"
 echo "::warning::EMULATOR_DIAG a11y=$($ADB shell settings get secure enabled_accessibility_services 2>&1 | tr -d '\r')"
-echo "::warning::EMULATOR_DIAG a11y-dump=$($ADB shell dumpsys accessibility 2>/dev/null | head -30 | tr '\n' '|' | head -c 900)"
+echo "::warning::EMULATOR_DIAG bound=$($ADB shell dumpsys accessibility 2>/dev/null | grep -i -B2 -A4 focuzzz | tr '\n' '|' | head -c 700)"
 echo "::warning::EMULATOR_DIAG logcat=$($ADB logcat -d 2>/dev/null | grep -iE "AccessibilityManager|accessibility.*focuzzz|focuzzz.*accessibility" | tail -8 | tr '\n' '|' | head -c 700)"
 
 # Open the blocked app; the blocker should replace it with BlockActivity.
 $ADB shell am start -a android.settings.SETTINGS >/dev/null 2>&1
 sleep 5
+$ADB shell input keyevent HOME; sleep 2
+$ADB shell am start -a android.settings.SETTINGS >/dev/null 2>&1
+sleep 5
+echo "::warning::EMULATOR_DIAG block-log=$($ADB logcat -d 2>/dev/null | grep -iE "BlockActivity|background activity|BAL" | tail -6 | tr '\n' '|' | head -c 700)"
 FOCUS=$($ADB shell dumpsys activity activities 2>/dev/null | grep -E "ResumedActivity|topResumedActivity" | head -3 | tr '\n' ' ')
 echo "focus: $FOCUS"
 if echo "$FOCUS" | grep -q "BlockActivity"; then
