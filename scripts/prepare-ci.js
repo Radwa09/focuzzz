@@ -14,7 +14,15 @@ execSync('npx next build', {
   env: { ...process.env, CAPACITOR_BUILD: '1' },
 });
 
+try {
+  execSync('npx cap sync android', { stdio: 'inherit' });
+  console.log('::warning::prepare-ci cap sync ok');
+} catch (e) {
+  console.log(`::warning::prepare-ci cap sync failed: ${e.message}`);
+}
+
 const fs = require('node:fs');
 const path = require('node:path');
 const outIndex = path.join(process.cwd(), 'out', 'index.html');
-console.log(`::warning::prepare-ci cwd=${process.cwd()} outIndexExists=${fs.existsSync(outIndex)}`);
+const bundled = path.join(process.cwd(), 'android', 'app', 'src', 'main', 'assets', 'public', 'index.html');
+console.log(`::warning::prepare-ci cwd=${process.cwd()} outIndexExists=${fs.existsSync(outIndex)} bundledIndexExists=${fs.existsSync(bundled)}`);
