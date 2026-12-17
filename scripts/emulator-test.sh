@@ -76,12 +76,12 @@ cat > /tmp/prefs.xml <<XML
 </map>
 XML
 $ADB push /tmp/prefs.xml /data/local/tmp/prefs.xml >/dev/null
-$ADB shell "run-as $PKG cp /data/local/tmp/prefs.xml shared_prefs/focuzzz_focus_blocker.xml"
-# Kill the background app process (not force-stop, which would return the
-# package to the stopped state) so the accessibility service starts in a
-# fresh process and reads the seeded prefs file instead of a cached copy.
+# Kill the background app process first (not force-stop, which would return
+# the package to the stopped state): otherwise the UI can sync "no session"
+# over the seeded prefs, and the service would read a cached copy.
 $ADB shell am kill $PKG 2>/dev/null
 sleep 2
+$ADB shell "run-as $PKG cp /data/local/tmp/prefs.xml shared_prefs/focuzzz_focus_blocker.xml"
 
 # Enable the accessibility service the way a user would in Settings.
 $ADB shell appops set --uid $PKG ACCESS_RESTRICTED_SETTINGS allow 2>/dev/null
