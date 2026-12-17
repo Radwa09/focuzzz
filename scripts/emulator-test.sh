@@ -101,9 +101,19 @@ echo "::warning::EMULATOR_DIAG bound=$($ADB shell dumpsys accessibility 2>/dev/n
 echo "::warning::EMULATOR_DIAG logcat=$($ADB logcat -d 2>/dev/null | grep -iE "AccessibilityManager|accessibility.*focuzzz|focuzzz.*accessibility" | tail -8 | tr '\n' '|' | head -c 700)"
 
 # Open the blocked app; the blocker should replace it with BlockActivity.
-$ADB shell am start -a android.settings.SETTINGS >/dev/null 2>&1
-sleep 12
-echo "::warning::EMULATOR_DIAG block-log=$($ADB logcat -d 2>/dev/null | grep -iE "FocuzzzBlocker|BlockActivity" | tail -6 | tr '\n' '|' | head -c 700)"
+echo "::warning::EMULATOR_DIAG home=$($ADB shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null | tr '\n' ' ')"
+$ADB shell input keyevent HOME; sleep 2
+for attempt in 1 2; do
+  $ADB shell am start -a android.settings.SETTINGS >/dev/null 2>&1
+  for i in $(seq 1 15); do
+    sleep 2
+    if $ADB shell dumpsys activity activities 2>/dev/null | grep -E "ResumedActivity|topResumedActivity" | grep -q BlockActivity; then
+      break 2
+    fi
+  done
+  $ADB shell input keyevent HOME; sleep 2
+done
+echo "::warning::EMULATOR_DIAG block-log=$($ADB logcat -d 2>/dev/null | grep -iE "FocuzzzBlocker|FocusBlockerService|BlockActivity|AndroidRuntime" | tail -6 | tr '\n' '|' | head -c 700)"
 echo "::warning::EMULATOR_DIAG pid=$($ADB shell pidof $PKG 2>&1) focuswin=$($ADB shell dumpsys window windows 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp" | head -2 | tr '\n' ' ' | head -c 300)"
 FOCUS=$($ADB shell dumpsys activity activities 2>/dev/null | grep -E "ResumedActivity|topResumedActivity" | head -3 | tr '\n' ' ')
 echo "focus: $FOCUS"
