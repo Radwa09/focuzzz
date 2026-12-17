@@ -51,6 +51,17 @@ timeout 180 $ADB install -r "$APK" >/tmp/install.log 2>&1 || {
   report FAIL "install $(tail -c 300 /tmp/install.log | tr '\n' ' ')"
   kill $EMU_PID 2>/dev/null; exit 0; }
 
+# Launch the app once: a freshly installed package is in the stopped state,
+# and AccessibilityManager ignores/removes services of stopped packages.
+# This must happen BEFORE seeding the session: on launch the web UI syncs
+# "no running session" to the plugin, which would overwrite a seeded
+# session_active=true back to false.
+$ADB shell am start -n $PKG/.MainActivity >/dev/null 2>&1
+sleep 8
+$ADB shell input keyevent HOME
+sleep 2
+echo "::warning::EMULATOR_DIAG query-services=$($ADB shell cmd package query-services -a android.accessibilityservice.AccessibilityService 2>/dev/null | grep -B2 -A2 focuzzz | tr '\n' '|' | head -c 500)"
+
 # Seed an active focus session blocking Settings, as the plugin would.
 ENDS_AT=$(( $(date +%s) * 1000 + 3600000 ))
 $ADB shell "run-as $PKG mkdir -p shared_prefs" 2>/dev/null
@@ -66,6 +77,11 @@ cat > /tmp/prefs.xml <<XML
 XML
 $ADB push /tmp/prefs.xml /data/local/tmp/prefs.xml >/dev/null
 $ADB shell "run-as $PKG cp /data/local/tmp/prefs.xml shared_prefs/focuzzz_focus_blocker.xml"
+# Kill the background app process (not force-stop, which would return the
+# package to the stopped state) so the accessibility service starts in a
+# fresh process and reads the seeded prefs file instead of a cached copy.
+$ADB shell am kill $PKG 2>/dev/null
+sleep 2
 
 # Enable the accessibility service the way a user would in Settings.
 $ADB shell appops set --uid $PKG ACCESS_RESTRICTED_SETTINGS allow 2>/dev/null
@@ -78,7 +94,7 @@ progress diag
 echo "::warning::EMULATOR_DIAG prefs=$($ADB shell "run-as $PKG cat shared_prefs/focuzzz_focus_blocker.xml" 2>&1 | tr '\n' ' ' | head -c 300)"
 echo "::warning::EMULATOR_DIAG a11y=$($ADB shell settings get secure enabled_accessibility_services 2>&1 | tr -d '\r')"
 echo "::warning::EMULATOR_DIAG a11y-dump=$($ADB shell dumpsys accessibility 2>/dev/null | head -30 | tr '\n' '|' | head -c 900)"
-echo "::warning::EMULATOR_DIAG logcat=$($ADB logcat -d 2>/dev/null | grep -iE "focuzzz|accessibility" | tail -8 | tr '\n' '|' | head -c 700)"
+echo "::warning::EMULATOR_DIAG logcat=$($ADB logcat -d 2>/dev/null | grep -iE "AccessibilityManager|accessibility.*focuzzz|focuzzz.*accessibility" | tail -8 | tr '\n' '|' | head -c 700)"
 
 # Open the blocked app; the blocker should replace it with BlockActivity.
 $ADB shell am start -a android.settings.SETTINGS >/dev/null 2>&1
