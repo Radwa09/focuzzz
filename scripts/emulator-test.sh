@@ -68,10 +68,11 @@ $ADB push /tmp/prefs.xml /data/local/tmp/prefs.xml >/dev/null
 $ADB shell "run-as $PKG cp /data/local/tmp/prefs.xml shared_prefs/focuzzz_focus_blocker.xml"
 
 # Enable the accessibility service the way a user would in Settings.
-$ADB shell settings put secure enabled_accessibility_services \
-  "$PKG/$PKG.FocusBlockerService"
+$ADB shell appops set --uid $PKG ACCESS_RESTRICTED_SETTINGS allow 2>/dev/null
+$ADB shell "settings put secure enabled_accessibility_services '$PKG/$PKG.FocusBlockerService'"
 $ADB shell settings put secure accessibility_enabled 1
-sleep 3
+echo "::warning::EMULATOR_DIAG a11y-after-put=$($ADB shell settings get secure enabled_accessibility_services 2>&1 | tr -d '\r')"
+sleep 5
 
 progress diag
 echo "::warning::EMULATOR_DIAG prefs=$($ADB shell "run-as $PKG cat shared_prefs/focuzzz_focus_blocker.xml" 2>&1 | tr '\n' ' ' | head -c 300)"
