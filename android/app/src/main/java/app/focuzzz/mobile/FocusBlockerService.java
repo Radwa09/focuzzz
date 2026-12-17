@@ -2,6 +2,7 @@ package app.focuzzz.mobile;
 
 import android.accessibilityservice.AccessibilityService;
 import android.content.Intent;
+import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 
 /**
@@ -21,6 +22,9 @@ public class FocusBlockerService extends AccessibilityService {
         if (pkg == null) return;
         String packageName = pkg.toString();
 
+        Log.d("FocuzzzBlocker", "window=" + packageName
+            + " session=" + FocusBlockerStore.isSessionActive(this)
+            + " blocked=" + FocusBlockerStore.getBlockedPackages(this));
         if (!FocusBlockerStore.isBlocked(this, packageName)) {
             if (!packageName.equals(getPackageName())) lastBlockedPackage = null;
             return;

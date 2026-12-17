@@ -102,7 +102,7 @@ sleep 5
 $ADB shell input keyevent HOME; sleep 2
 $ADB shell am start -a android.settings.SETTINGS >/dev/null 2>&1
 sleep 5
-echo "::warning::EMULATOR_DIAG block-log=$($ADB logcat -d 2>/dev/null | grep -iE "BlockActivity|background activity|BAL" | tail -6 | tr '\n' '|' | head -c 700)"
+echo "::warning::EMULATOR_DIAG block-log=$($ADB logcat -d 2>/dev/null | grep -iE "FocuzzzBlocker|BlockActivity" | tail -6 | tr '\n' '|' | head -c 700)"
 FOCUS=$($ADB shell dumpsys activity activities 2>/dev/null | grep -E "ResumedActivity|topResumedActivity" | head -3 | tr '\n' ' ')
 echo "focus: $FOCUS"
 if echo "$FOCUS" | grep -q "BlockActivity"; then
