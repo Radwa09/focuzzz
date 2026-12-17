@@ -15,6 +15,7 @@ public final class FocusBlockerStore {
     private static final String KEY_SESSION_ACTIVE = "session_active";
     private static final String KEY_SESSION_ENDS_AT = "session_ends_at_ms";
     private static final String KEY_BLOCKED_PACKAGES = "blocked_packages";
+    private static final String KEY_BLOCK_ALL = "block_all";
 
     private FocusBlockerStore() {}
 
@@ -51,9 +52,35 @@ public final class FocusBlockerStore {
         return stored == null ? new HashSet<>() : new HashSet<>(stored);
     }
 
+    public static void setBlockAll(Context context, boolean blockAll) {
+        prefs(context).edit().putBoolean(KEY_BLOCK_ALL, blockAll).apply();
+    }
+
+    public static boolean isBlockAll(Context context) {
+        return prefs(context).getBoolean(KEY_BLOCK_ALL, false);
+    }
+
+    // Never blocked even in block-everything mode: Focuzzz itself, system UI,
+    // and the phone/emergency apps, so calls and the home screen still work.
+    private static boolean isAlwaysAllowed(Context context, String packageName) {
+        if (packageName.equals(context.getPackageName())) return true;
+        switch (packageName) {
+            case "android":
+            case "com.android.systemui":
+            case "com.android.dialer":
+            case "com.google.android.dialer":
+            case "com.android.emergency":
+            case "com.android.server.telecom":
+                return true;
+            default:
+                return false;
+        }
+    }
+
     public static boolean isBlocked(Context context, String packageName) {
         if (packageName == null) return false;
-        if (packageName.equals(context.getPackageName())) return false;
-        return isSessionActive(context) && getBlockedPackages(context).contains(packageName);
+        if (isAlwaysAllowed(context, packageName)) return false;
+        if (!isSessionActive(context)) return false;
+        return isBlockAll(context) || getBlockedPackages(context).contains(packageName);
     }
 }

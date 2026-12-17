@@ -9,6 +9,7 @@ export interface FocusBlockerStatus {
   accessibilityEnabled: boolean;
   sessionActive: boolean;
   blockedPackages: string[];
+  blockAll: boolean;
 }
 
 interface FocusBlockerPlugin {
@@ -16,6 +17,7 @@ interface FocusBlockerPlugin {
   openAccessibilitySettings(): Promise<void>;
   getInstalledApps(): Promise<{ apps: BlockableApp[] }>;
   setBlockedApps(options: { packages: string[] }): Promise<void>;
+  setBlockAll(options: { blockAll: boolean }): Promise<void>;
   setSessionActive(options: { active: boolean; endsAtMs: number }): Promise<void>;
   showTimerNotification(options: {
     title: string;
@@ -103,6 +105,16 @@ export async function hideNativeTimerNotification(): Promise<void> {
   if (!isFocusBlockerAvailable()) return;
   try {
     await FocusBlocker.hideTimerNotification();
+  } catch {
+    // Older APK without the method.
+  }
+}
+
+/** Block-everything mode: every app except Focuzzz, home, and phone. */
+export async function saveBlockAll(blockAll: boolean): Promise<void> {
+  if (!isFocusBlockerAvailable()) return;
+  try {
+    await FocusBlocker.setBlockAll({ blockAll });
   } catch {
     // Older APK without the method.
   }

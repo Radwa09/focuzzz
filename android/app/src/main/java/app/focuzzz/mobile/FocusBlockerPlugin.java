@@ -40,6 +40,7 @@ public class FocusBlockerPlugin extends Plugin {
         JSObject result = new JSObject();
         result.put("accessibilityEnabled", isAccessibilityEnabled(context));
         result.put("sessionActive", FocusBlockerStore.isSessionActive(context));
+        result.put("blockAll", FocusBlockerStore.isBlockAll(context));
         JSArray blocked = new JSArray();
         for (String pkg : FocusBlockerStore.getBlockedPackages(context)) blocked.put(pkg);
         result.put("blockedPackages", blocked);
@@ -104,6 +105,13 @@ public class FocusBlockerPlugin extends Plugin {
             }
         }
         FocusBlockerStore.setBlockedPackages(getContext(), set);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setBlockAll(PluginCall call) {
+        Boolean blockAll = call.getBoolean("blockAll", false);
+        FocusBlockerStore.setBlockAll(getContext(), Boolean.TRUE.equals(blockAll));
         call.resolve();
     }
 

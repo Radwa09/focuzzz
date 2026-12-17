@@ -20,6 +20,7 @@ import {
   listBlockableApps,
   openFocusBlockerSettings,
   saveBlockedApps,
+  saveBlockAll,
 } from '@/lib/focusBlocker';
 import { LangKey, PrivacySettings } from '@/types/focuzzz';
 import { AdminMonitor } from './AdminMonitor';
@@ -85,6 +86,7 @@ export function PulseTab({
   const blockerAvailable = isFocusBlockerAvailable();
   const [blockerEnabled, setBlockerEnabled] = useState<boolean | null>(null);
   const [blockedApps, setBlockedApps] = useState<string[]>([]);
+  const [blockAll, setBlockAll] = useState(false);
   const [blockableApps, setBlockableApps] = useState<BlockableApp[]>([]);
   const [appSearch, setAppSearch] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -105,6 +107,7 @@ export function PulseTab({
         if (!status) return;
         setBlockerEnabled(status.accessibilityEnabled);
         setBlockedApps(status.blockedPackages);
+        setBlockAll(!!status.blockAll);
       });
     };
     refresh();
@@ -575,9 +578,47 @@ export function PulseTab({
             </p>
           )}
 
+          <button
+            type="button"
+            onClick={() => {
+              const next = !blockAll;
+              setBlockAll(next);
+              saveBlockAll(next);
+            }}
+            className="w-full flex items-center gap-3 mt-3 px-3 py-2.5 rounded-xl text-start cursor-pointer"
+            style={{ background: 'var(--soft)', border: '1px solid var(--line)' }}
+          >
+            <span
+              className="w-5 h-5 rounded-md shrink-0 flex items-center justify-center text-[11px] font-bold"
+              style={{
+                border: `1px solid ${blockAll ? 'var(--a1)' : 'var(--line-strong)'}`,
+                background: blockAll ? 'var(--a1)' : 'transparent',
+                color: 'var(--on-a1)',
+              }}
+            >
+              {blockAll ? '✓' : ''}
+            </span>
+            <span className="flex-1 min-w-0">
+              <span className="block text-[13px] font-bold">
+                {ar ? 'اقفل كل حاجة' : 'Block everything'}
+              </span>
+              <span className="block text-[11px]" style={{ color: 'var(--muted)' }}>
+                {ar
+                  ? 'كل التطبيقات تتقفل وقت الجلسة ما عدا Focuzzz والمكالمات والشاشة الرئيسية'
+                  : 'Every app is blocked during the session except Focuzzz, calls, and the home screen'}
+              </span>
+            </span>
+          </button>
+
           <div className="flex items-center justify-between gap-2 mt-3">
             <span className="text-xs" style={{ color: 'var(--muted)' }}>
-              {ar ? `${blockedApps.length} تطبيق محظور` : `${blockedApps.length} apps blocked`}
+              {blockAll
+                ? ar
+                  ? 'وضع اقفل كل حاجة مفعّل'
+                  : 'Block everything is on'
+                : ar
+                  ? `${blockedApps.length} تطبيق محظور`
+                  : `${blockedApps.length} apps blocked`}
             </span>
             <button
               type="button"

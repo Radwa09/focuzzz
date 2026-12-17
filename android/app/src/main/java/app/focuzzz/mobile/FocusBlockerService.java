@@ -21,6 +21,7 @@ public class FocusBlockerService extends AccessibilityService {
         CharSequence pkg = event.getPackageName();
         if (pkg == null) return;
         String packageName = pkg.toString();
+        if (packageName.equals(launcherPackage())) return;
 
         Log.d("FocuzzzBlocker", "window=" + packageName
             + " session=" + FocusBlockerStore.isSessionActive(this)
@@ -40,6 +41,23 @@ public class FocusBlockerService extends AccessibilityService {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         intent.putExtra(BlockActivity.EXTRA_BLOCKED_PACKAGE, packageName);
         startActivity(intent);
+    }
+
+    private String cachedLauncherPackage = null;
+
+    private String launcherPackage() {
+        if (cachedLauncherPackage != null) return cachedLauncherPackage;
+        try {
+            android.content.Intent home = new android.content.Intent(android.content.Intent.ACTION_MAIN);
+            home.addCategory(android.content.Intent.CATEGORY_HOME);
+            android.content.pm.ResolveInfo info = getPackageManager()
+                .resolveActivity(home, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+            cachedLauncherPackage = info != null && info.activityInfo != null
+                ? info.activityInfo.packageName : "";
+        } catch (Exception e) {
+            cachedLauncherPackage = "";
+        }
+        return cachedLauncherPackage;
     }
 
     @Override

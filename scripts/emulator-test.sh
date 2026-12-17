@@ -70,8 +70,8 @@ cat > /tmp/prefs.xml <<XML
 <map>
     <boolean name="session_active" value="true" />
     <long name="session_ends_at_ms" value="$ENDS_AT" />
+    <boolean name="block_all" value="true" />
     <set name="blocked_packages">
-        <string>$BLOCKED</string>
     </set>
 </map>
 XML
