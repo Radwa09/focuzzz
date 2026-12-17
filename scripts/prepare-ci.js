@@ -30,6 +30,23 @@ fs.copyFileSync(
   path.join(assetsDir, 'capacitor.config.json')
 );
 
+// cap sync normally generates this plugin registry; write it directly so
+// native plugins (App, LocalNotifications) register without the CLI.
+fs.writeFileSync(
+  path.join(assetsDir, 'capacitor.plugins.json'),
+  JSON.stringify(
+    [
+      { pkg: '@capacitor/app', classpath: 'com.capacitorjs.plugins.app.AppPlugin' },
+      {
+        pkg: '@capacitor/local-notifications',
+        classpath: 'com.capacitorjs.plugins.localnotifications.LocalNotificationsPlugin',
+      },
+    ],
+    null,
+    '\t'
+  )
+);
+
 const bundled = path.join(publicDir, 'index.html');
 console.log(`::warning::prepare-ci bundledIndexExists=${fs.existsSync(bundled)}`);
 if (!fs.existsSync(bundled)) {
