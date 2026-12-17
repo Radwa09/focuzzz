@@ -6,6 +6,7 @@
 set -u
 
 report() { echo "::warning::EMULATOR_TEST=$1 $2"; }
+progress() { echo "::warning::EMULATOR_PROGRESS=$1"; }
 APK="android/app/build/outputs/apk/debug/app-debug.apk"
 PKG="app.focuzzz.mobile"
 BLOCKED="com.android.settings"
@@ -14,12 +15,17 @@ SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
 if [ ! -f "$APK" ]; then report FAIL "apk-missing"; exit 0; fi
 
 export ANDROID_AVD_HOME="$HOME/.android/avd"
-yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1
-"$SDK/cmdline-tools/latest/bin/sdkmanager" "emulator" "platform-tools" \
+progress start
+sudo chmod 666 /dev/kvm 2>/dev/null || true
+ls -la /dev/kvm 2>&1 | head -1
+yes | timeout 120 "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1
+progress sdk-install
+timeout 600 "$SDK/cmdline-tools/latest/bin/sdkmanager" "emulator" "platform-tools" \
   "system-images;android-35;google_apis;x86_64" >/tmp/sdk.log 2>&1 || {
   report FAIL "sdkmanager $(tail -c 300 /tmp/sdk.log | tr '\n' ' ')"; exit 0; }
 
-echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n focuzzz-test \
+progress avd-create
+echo no | timeout 120 "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n focuzzz-test \
   -k "system-images;android-35;google_apis;x86_64" --force >/tmp/avd.log 2>&1 || {
   report FAIL "avdmanager $(tail -c 300 /tmp/avd.log | tr '\n' ' ')"; exit 0; }
 
@@ -27,7 +33,8 @@ echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n focuzzz-test 
   -gpu swiftshader_indirect -no-boot-anim -no-snapshot > /tmp/emu.log 2>&1 &
 EMU_PID=$!
 ADB="$SDK/platform-tools/adb"
-$ADB wait-for-device
+progress emulator-boot
+timeout 180 $ADB wait-for-device || { report FAIL "wait-for-device $(tail -c 400 /tmp/emu.log | tr '\n' ' ')"; kill $EMU_PID 2>/dev/null; exit 0; }
 for i in $(seq 1 60); do
   [ "$($ADB shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
   sleep 5
@@ -37,7 +44,8 @@ if [ "$($ADB shell getprop sys.boot_completed | tr -d '\r')" != "1" ]; then
   kill $EMU_PID 2>/dev/null; exit 0
 fi
 
-$ADB install -r "$APK" >/tmp/install.log 2>&1 || {
+progress install
+timeout 180 $ADB install -r "$APK" >/tmp/install.log 2>&1 || {
   report FAIL "install $(tail -c 300 /tmp/install.log | tr '\n' ' ')"
   kill $EMU_PID 2>/dev/null; exit 0; }
 
