@@ -6,7 +6,7 @@
 set -u
 
 report() { echo "::warning::EMULATOR_TEST=$1 $2"; }
-progress() { echo "::warning::EMULATOR_PROGRESS=$1"; }
+progress() { echo "EMULATOR_PROGRESS=$1"; }
 APK="android/app/build/outputs/apk/debug/app-debug.apk"
 PKG="app.focuzzz.mobile"
 BLOCKED="com.android.settings"
@@ -77,7 +77,7 @@ sleep 5
 progress diag
 echo "::warning::EMULATOR_DIAG prefs=$($ADB shell "run-as $PKG cat shared_prefs/focuzzz_focus_blocker.xml" 2>&1 | tr '\n' ' ' | head -c 300)"
 echo "::warning::EMULATOR_DIAG a11y=$($ADB shell settings get secure enabled_accessibility_services 2>&1 | tr -d '\r')"
-echo "::warning::EMULATOR_DIAG services=$($ADB shell dumpsys accessibility 2>/dev/null | grep -i -A2 focuzzz | head -5 | tr '\n' ' ' | head -c 300)"
+echo "::warning::EMULATOR_DIAG logcat=$($ADB logcat -d 2>/dev/null | grep -iE "focuzzz|accessibility" | tail -8 | tr '\n' '|' | head -c 700)"
 
 # Open the blocked app; the blocker should replace it with BlockActivity.
 $ADB shell am start -a android.settings.SETTINGS >/dev/null 2>&1
