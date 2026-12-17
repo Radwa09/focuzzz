@@ -118,3 +118,5 @@ fi
 $ADB emu kill >/dev/null 2>&1
 kill $EMU_PID 2>/dev/null
 exit 0
+
+# retry: previous emulator run produced no log output (infra flake)
