@@ -70,7 +70,7 @@ import {
   showOngoingTimerNotification,
 } from '@/lib/focusEngine';
 import { loadStore, saveStore } from '@/lib/storage';
-import { syncFocusBlockerSession } from '@/lib/focusBlocker';
+import { syncFocusBlockerLang, syncFocusBlockerSession } from '@/lib/focusBlocker';
 import { FOCUZZZ_WEB_ORIGIN, getSupabaseClient } from '@/lib/supabase';
 import {
   AuthMode,
@@ -357,6 +357,7 @@ export function FocuzzzApp() {
     setLang(resolvedLang);
     document.documentElement.lang = resolvedLang;
     document.documentElement.dir = resolvedLang === 'ar' ? 'rtl' : 'ltr';
+    syncFocusBlockerLang(resolvedLang);
 
     // Persistent Guest Mode: never kick guest users back to Sign-In on reload/lock/offline
     try {
@@ -456,6 +457,7 @@ export function FocuzzzApp() {
     if (!themeHydratedRef.current) return;
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    syncFocusBlockerLang(lang);
     saveStore('lang', lang);
   }, [lang]);
 

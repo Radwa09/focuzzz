@@ -16,6 +16,7 @@ public final class FocusBlockerStore {
     private static final String KEY_SESSION_ENDS_AT = "session_ends_at_ms";
     private static final String KEY_BLOCKED_PACKAGES = "blocked_packages";
     private static final String KEY_BLOCK_ALL = "block_all";
+    private static final String KEY_LANG = "app_lang";
 
     private FocusBlockerStore() {}
 
@@ -58,6 +59,16 @@ public final class FocusBlockerStore {
 
     public static boolean isBlockAll(Context context) {
         return prefs(context).getBoolean(KEY_BLOCK_ALL, false);
+    }
+
+    public static void setLang(Context context, String lang) {
+        String normalized = "ar".equals(lang) ? "ar" : "en";
+        prefs(context).edit().putString(KEY_LANG, normalized).apply();
+    }
+
+    public static String getLang(Context context) {
+        String stored = prefs(context).getString(KEY_LANG, "en");
+        return "ar".equals(stored) ? "ar" : "en";
     }
 
     // Never blocked even in block-everything mode: Focuzzz itself, system UI,

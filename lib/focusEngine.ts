@@ -6,7 +6,8 @@ import { TimerMode } from '@/types/focuzzz';
 import { hideNativeTimerNotification, showNativeTimerNotification } from '@/lib/focusBlocker';
 
 const TIMER_STORAGE_KEY = 'focuzzz_active_timer_v2';
-export const FOCUZZZ_CHANNEL_ID = 'focuzzz-timer';
+export const FOCUZZZ_CHANNEL_ID = 'focuzzz-timer-alerts';
+export const FOCUZZZ_ONGOING_CHANNEL_ID = 'focuzzz-timer-ongoing';
 const COMPLETION_NOTIF_ID = 1001;
 const REMINDER_NOTIF_ID = 1002;
 const TEST_NOTIF_ID = 1003;
@@ -37,13 +38,23 @@ export async function ensureNotificationChannel(): Promise<void> {
 
     await LocalNotifications.createChannel({
       id: FOCUZZZ_CHANNEL_ID,
-      name: 'Focuzzz Focus Timer',
-      description: 'Active timer status, session completions, and focus reminders',
+      name: 'Focuzzz Timer Alerts',
+      description: 'Session completion alarms and focus reminders (sound & vibration)',
       importance: 5,
       visibility: 1,
       vibration: true,
       lights: true,
       lightColor: '#E06D53',
+    });
+
+    await LocalNotifications.createChannel({
+      id: FOCUZZZ_ONGOING_CHANNEL_ID,
+      name: 'Focuzzz Active Timer',
+      description: 'Silent live countdown / count-up timer in the notification shade',
+      importance: 2,
+      visibility: 1,
+      vibration: false,
+      lights: false,
     });
     channelCreated = true;
   } catch {
@@ -469,7 +480,7 @@ export async function showOngoingTimerNotification(opts: {
         notifications: [
           {
             id: ONGOING_NOTIF_ID,
-            channelId: FOCUZZZ_CHANNEL_ID,
+            channelId: FOCUZZZ_ONGOING_CHANNEL_ID,
             title,
             body,
             ongoing: true,

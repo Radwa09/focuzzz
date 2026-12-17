@@ -24,6 +24,7 @@ public class BlockActivity extends Activity {
 
         String blockedPackage = getIntent() != null ? getIntent().getStringExtra(EXTRA_BLOCKED_PACKAGE) : null;
         String blockedLabel = labelFor(blockedPackage);
+        boolean isAr = "ar".equals(FocusBlockerStore.getLang(this));
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -38,7 +39,7 @@ public class BlockActivity extends Activity {
         root.addView(emoji);
 
         TextView title = new TextView(this);
-        title.setText("وقت التركيز!");
+        title.setText(isAr ? "وقت التركيز!" : "Focus Time!");
         title.setTextSize(28);
         title.setTextColor(Color.WHITE);
         title.setGravity(Gravity.CENTER);
@@ -46,11 +47,19 @@ public class BlockActivity extends Activity {
         root.addView(title);
 
         TextView body = new TextView(this);
-        body.setText(
-            blockedLabel != null
-                ? blockedLabel + " محظور لحد ما جلستك تخلص.\nارجع كمّل مذاكرتك، إنت قدّها 💪"
-                : "التطبيق ده محظور لحد ما جلستك تخلص.\nارجع كمّل مذاكرتك، إنت قدّها 💪"
-        );
+        if (isAr) {
+            body.setText(
+                blockedLabel != null
+                    ? blockedLabel + " محظور لحد ما جلستك تخلص.\nارجع كمّل مذاكرتك، إنت قدّها 💪"
+                    : "التطبيق ده محظور لحد ما جلستك تخلص.\nارجع كمّل مذاكرتك، إنت قدّها 💪"
+            );
+        } else {
+            body.setText(
+                blockedLabel != null
+                    ? blockedLabel + " is blocked until your focus session ends.\nHead back and keep studying — you've got this 💪"
+                    : "This app is blocked until your focus session ends.\nHead back and keep studying — you've got this 💪"
+            );
+        }
         body.setTextSize(16);
         body.setTextColor(Color.parseColor("#C9C2E0"));
         body.setGravity(Gravity.CENTER);
@@ -58,7 +67,7 @@ public class BlockActivity extends Activity {
         root.addView(body);
 
         Button back = new Button(this);
-        back.setText("ارجع لـ Focuzzz");
+        back.setText(isAr ? "ارجع لـ Focuzzz" : "Back to Focuzzz");
         back.setTextSize(16);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,

@@ -116,6 +116,13 @@ public class FocusBlockerPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void setLang(PluginCall call) {
+        String lang = call.getString("lang", "en");
+        FocusBlockerStore.setLang(getContext(), lang);
+        call.resolve();
+    }
+
+    @PluginMethod
     public void setSessionActive(PluginCall call) {
         Boolean active = call.getBoolean("active", false);
         Long endsAtMs = call.getLong("endsAtMs", 0L);
@@ -128,7 +135,7 @@ public class FocusBlockerPlugin extends Plugin {
     }
 
     private static final int TIMER_NOTIF_ID = 1004;
-    private static final String TIMER_CHANNEL_ID = "focuzzz-timer";
+    private static final String TIMER_CHANNEL_ID = "focuzzz-timer-ongoing";
 
     /**
      * Ongoing timer notification with a live chronometer, so the elapsed /
@@ -149,7 +156,8 @@ public class FocusBlockerPlugin extends Plugin {
         if (manager == null) { call.resolve(); return; }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
-                TIMER_CHANNEL_ID, "Focuzzz Timer", NotificationManager.IMPORTANCE_LOW);
+                TIMER_CHANNEL_ID, "Focuzzz Active Timer", NotificationManager.IMPORTANCE_LOW);
+            channel.setDescription("Silent live countdown / count-up timer in the notification shade");
             channel.setSound(null, null);
             manager.createNotificationChannel(channel);
         }

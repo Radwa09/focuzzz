@@ -107,10 +107,13 @@ create policy "focuzzz_tasks_own_all"
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
--- courses (public courses readable by anyone, private/write restricted to owner)
+-- courses (public courses readable by anyone including guests, private/write restricted to owner)
+grant select on public.courses to anon, authenticated;
+
 drop policy if exists "focuzzz_courses_read" on public.courses;
 create policy "focuzzz_courses_read"
   on public.courses for select
+  to anon, authenticated
   using (is_public = true or auth.uid() = user_id);
 
 drop policy if exists "focuzzz_courses_own_write" on public.courses;

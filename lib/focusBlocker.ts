@@ -18,6 +18,7 @@ interface FocusBlockerPlugin {
   getInstalledApps(): Promise<{ apps: BlockableApp[] }>;
   setBlockedApps(options: { packages: string[] }): Promise<void>;
   setBlockAll(options: { blockAll: boolean }): Promise<void>;
+  setLang(options: { lang: 'ar' | 'en' }): Promise<void>;
   setSessionActive(options: { active: boolean; endsAtMs: number }): Promise<void>;
   showTimerNotification(options: {
     title: string;
@@ -115,6 +116,16 @@ export async function saveBlockAll(blockAll: boolean): Promise<void> {
   if (!isFocusBlockerAvailable()) return;
   try {
     await FocusBlocker.setBlockAll({ blockAll });
+  } catch {
+    // Older APK without the method.
+  }
+}
+
+/** Syncs the active UI language ('ar' | 'en') to Android native BlockActivity. */
+export async function syncFocusBlockerLang(lang: 'ar' | 'en'): Promise<void> {
+  if (!isFocusBlockerAvailable()) return;
+  try {
+    await FocusBlocker.setLang({ lang });
   } catch {
     // Older APK without the method.
   }
