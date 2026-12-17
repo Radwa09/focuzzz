@@ -82,6 +82,10 @@ $ADB push /tmp/prefs.xml /data/local/tmp/prefs.xml >/dev/null
 $ADB shell am kill $PKG 2>/dev/null
 sleep 2
 $ADB shell "run-as $PKG cp /data/local/tmp/prefs.xml shared_prefs/focuzzz_focus_blocker.xml"
+# Kill again so the accessibility service process starts after seeding and
+# does not serve a cached empty SharedPreferences copy.
+$ADB shell am kill $PKG 2>/dev/null
+sleep 2
 
 # Enable the accessibility service the way a user would in Settings.
 $ADB shell appops set --uid $PKG ACCESS_RESTRICTED_SETTINGS allow 2>/dev/null
