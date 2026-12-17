@@ -27,3 +27,15 @@ allprojects {
 task clean(type: Delete) {
     delete rootProject.buildDir
 }
+
+// Surface the real Gradle failure as a GitHub Actions annotation so it is
+// visible without opening the (sign-in-only) build logs.
+gradle.buildFinished { result ->
+    if (result.failure) {
+        def sw = new StringWriter()
+        result.failure.printStackTrace(new PrintWriter(sw))
+        sw.toString().readLines().take(40).each { line ->
+            println "::error::${line.replace('%', '%25').replace('\r', '%0D')}"
+        }
+    }
+}
