@@ -10,8 +10,12 @@ export const SUPABASE_KEY =
   // still reach the backend; row-level security is what protects the data.
   'sb_publishable_siWMqJZvScgjYzHNybKptQ_wxYAxr8B';
 
+export const APP_VERSION = '1.1.0';
+export const BUILD_NUMBER = 2;
+export const SUPPORT_EMAIL = 'rebecca800000@gmail.com';
+
 export const PATHLY_APP_ORIGIN =
-  process.env.NEXT_PUBLIC_FOCUZZZ_STUDY_ORIGIN || 'https://focuzzz-study.vercel.app';
+  process.env.NEXT_PUBLIC_PATHLY_APP_ORIGIN || 'https://pathly-sandy.vercel.app';
 
 export const ADMIN_EMAIL = (process.env.NEXT_PUBLIC_ADMIN_EMAIL || 'aliradwa999@gmail.com')
   .trim()

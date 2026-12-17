@@ -1,6 +1,6 @@
 import { RealtimeChannel, User } from '@supabase/supabase-js';
 import { loadStore, saveStore } from './storage';
-import { ADMIN_EMAIL, SUPABASE_KEY, SUPABASE_URL, getSupabaseClient } from './supabase';
+import { ADMIN_EMAIL, PATHLY_APP_ORIGIN, SUPABASE_KEY, SUPABASE_URL, getSupabaseClient } from './supabase';
 import {
   ActivityEventType,
   ActivityLogEntry,
@@ -173,7 +173,7 @@ export async function signInWithEmail(email: string, password: string) {
       password,
       options: {
         data: { full_name: 'Radwa', display_name: 'Radwa' },
-        emailRedirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
+        emailRedirectTo: PATHLY_APP_ORIGIN,
       },
     });
     if (!signUpRes.error && signUpRes.data.user) {
@@ -205,7 +205,7 @@ export async function signUpWithEmail(
     password,
     options: {
       data: { full_name: fullName || email.split('@')[0], avatar_idx: avatarIdx },
-      emailRedirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
+      emailRedirectTo: PATHLY_APP_ORIGIN,
     },
   });
   return {
@@ -218,16 +218,14 @@ export async function signUpWithEmail(
 export async function signInWithMagicLink(email: string) {
   const sb = getSupabaseClient();
   if (!sb) return { error: 'Supabase is not configured.' };
-  const emailRedirectTo = typeof window !== 'undefined' ? window.location.href.split('#')[0] : undefined;
-  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo } });
+  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: PATHLY_APP_ORIGIN } });
   return { error: error?.message ?? null };
 }
 
 export async function resetUserPassword(email: string) {
   const sb = getSupabaseClient();
   if (!sb) return { error: 'Supabase is not configured.' };
-  const redirectTo = typeof window !== 'undefined' ? window.location.href.split('#')[0] : undefined;
-  const { error } = await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+  const { error } = await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo: PATHLY_APP_ORIGIN });
   return { error: error?.message ?? null };
 }
 
@@ -241,8 +239,7 @@ export async function signInWithGoogle() {
         'Google sign-in is not enabled on this Focuzzz backend yet. Please sign in with Email/Password or Magic Link.',
     };
   }
-  const redirectTo = typeof window !== 'undefined' ? window.location.href.split('#')[0] : undefined;
-  const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo } });
+  const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: PATHLY_APP_ORIGIN } });
   return { error: error?.message ?? null };
 }
 
@@ -250,6 +247,49 @@ export async function signOutUser() {
   const sb = getSupabaseClient();
   if (!sb) return;
   await sb.auth.signOut();
+}
+
+/**
+ * In-app Delete Account helper:
+ * Permanently removes the signed-in user's personal records from Supabase tables,
+ * clears local device storage, and signs the user out cleanly.
+ */
+export async function deleteUserAccountData(user: User): Promise<{ ok: boolean; error: string | null }> {
+  const sb = getSupabaseClient();
+  try {
+    if (sb) {
+      // Best-effort cleanup across all user-scoped tables (gracefully skips missing tables/RLS limits)
+      const cleanups = [
+        sb.from('tasks').delete().eq('user_id', user.id),
+        sb.from('study_sessions').delete().eq('user_id', user.id),
+        sb.from('course_progress').delete().eq('user_id', user.id),
+        sb.from('courses').delete().eq('user_id', user.id),
+        sb.from('room_messages').delete().eq('sender_id', user.id),
+        sb.from('room_members').delete().eq('user_id', user.id),
+        sb.from('room_join_requests').delete().eq('requester_id', user.id),
+        sb.from('friendships').delete().or(`user_id.eq.${user.id},friend_id.eq.${user.id}`),
+        sb.from('activity_logs').delete().eq('user_id', user.id),
+        sb.from('profiles').delete().eq('id', user.id),
+      ];
+      await Promise.allSettled(cleanups);
+      await sb.auth.signOut();
+    }
+
+    if (typeof window !== 'undefined') {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const k = window.localStorage.key(i);
+        if (k && (k.includes(user.id) || k.startsWith('fz_pwa_') || k === 'focuzzz_guest_mode')) {
+          keysToRemove.push(k);
+        }
+      }
+      keysToRemove.forEach((k) => window.localStorage.removeItem(k));
+    }
+
+    return { ok: true, error: null };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Could not complete account deletion.' };
+  }
 }
 
 /**

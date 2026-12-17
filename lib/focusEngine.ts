@@ -369,6 +369,27 @@ export async function cancelSessionCompletionNotification(): Promise<void> {
  * Show an immediate ongoing/active background notification ("Focuzzz • Timer Running")
  * on channel `focuzzz-timer` whenever the running timer moves to the background.
  */
+/**
+ * Time-aware cozy greeting:
+ * 00:00 - 04:59 -> Late night study / Good night (never "Good morning")
+ * 05:00 - 11:59 -> Good morning
+ * 12:00 - 16:59 -> Good afternoon
+ * 17:00 - 23:59 -> Good evening
+ */
+export function getTimeGreeting(lang: 'ar' | 'en', date = new Date()): string {
+  const hour = date.getHours();
+  if (hour >= 0 && hour < 5) {
+    return lang === 'ar' ? 'ليلة هادئة · مذاكرة آخر الليل' : 'Good night · Late night study';
+  }
+  if (hour < 12) {
+    return lang === 'ar' ? 'صباح الخير' : 'Good morning';
+  }
+  if (hour < 17) {
+    return lang === 'ar' ? 'مساء الخير' : 'Good afternoon';
+  }
+  return lang === 'ar' ? 'مساء النور' : 'Good evening';
+}
+
 export function formatDurationHuman(totalSeconds: number, lang: 'ar' | 'en'): string {
   const sec = Math.max(0, Math.floor(totalSeconds));
   const hrs = Math.floor(sec / 3600);

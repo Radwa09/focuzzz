@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { TXT } from '@/data/i18n';
 import { AVATAR_PRESETS } from '@/data/rooms';
+import { APP_VERSION, BUILD_NUMBER, SUPPORT_EMAIL } from '@/lib/supabase';
 import { isValidHttpUrl } from '@/lib/validation';
 import {
   NotifPermState,
@@ -49,6 +50,7 @@ export function PulseTab({
   onPickLang,
   onSignOut,
   onOpenWebsite,
+  onDeleteAccount,
 }: {
   lang: LangKey;
   privacy: PrivacySettings;
@@ -72,6 +74,7 @@ export function PulseTab({
   onPickLang: (l: LangKey) => void;
   onSignOut: () => void;
   onOpenWebsite: () => void;
+  onDeleteAccount: () => Promise<{ ok: boolean; error: string | null }>;
 }) {
   const L = TXT[lang];
   const ar = lang === 'ar';
@@ -91,6 +94,11 @@ export function PulseTab({
   const [appSearch, setAppSearch] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [notifNotice, setNotifNotice] = useState<string | null>(null);
+  const [legalDoc, setLegalDoc] = useState<'privacy' | 'terms' | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     setUrlInput(photoUrl || '');
@@ -776,6 +784,268 @@ export function PulseTab({
 
       {/* Private Admin Activity Monitor — strictly visible ONLY when authenticated as Admin */}
       {isAdmin && !isGuest && <AdminMonitor lang={lang} />}
+
+      {/* Legal, Privacy Policy, Terms & In-App Delete Account */}
+      <section className="card-panel mt-4 p-4 rounded-2xl">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="font-ed text-xl font-semibold m-0">
+              {ar ? 'الخصوصية والحساب' : 'Legal & Account'}
+            </h2>
+            <p className="text-xs mt-0.5 mb-0" style={{ color: 'var(--muted)' }}>
+              {ar ? 'سياسة الخصوصية، الشروط، وإدارة بياناتك' : 'Privacy policy, terms, and account controls'}
+            </p>
+          </div>
+          <span
+            dir="ltr"
+            className="font-mono-ed text-[10px] px-2 py-1 rounded-full shrink-0"
+            style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--muted)' }}
+          >
+            v{APP_VERSION} ({BUILD_NUMBER})
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 mt-3">
+          <button
+            type="button"
+            id="open-privacy-policy-btn"
+            onClick={() => setLegalDoc('privacy')}
+            className="card-panel press h-9 rounded-xl text-xs font-semibold cursor-pointer"
+            style={{ color: 'var(--ink)', borderColor: 'var(--line-strong)' }}
+          >
+            {ar ? 'سياسة الخصوصية' : 'Privacy Policy'}
+          </button>
+          <button
+            type="button"
+            id="open-terms-btn"
+            onClick={() => setLegalDoc('terms')}
+            className="card-panel press h-9 rounded-xl text-xs font-semibold cursor-pointer"
+            style={{ color: 'var(--ink)', borderColor: 'var(--line-strong)' }}
+          >
+            {ar ? 'شروط الاستخدام' : 'Terms of Service'}
+          </button>
+        </div>
+
+        <div className="mt-2.5 flex items-center justify-between gap-2 pt-2.5" style={{ borderTop: '1px solid var(--line)' }}>
+          <a
+            href={`mailto:${SUPPORT_EMAIL}`}
+            className="text-[11px] font-medium no-underline truncate"
+            style={{ color: 'var(--muted)' }}
+          >
+            ✉ {SUPPORT_EMAIL}
+          </a>
+          <button
+            type="button"
+            id="open-delete-account-btn"
+            onClick={() => {
+              setDeleteConfirmText('');
+              setDeleteError(null);
+              setDeleteOpen(true);
+            }}
+            className="press h-8 px-3 rounded-xl text-[11px] font-bold cursor-pointer shrink-0"
+            style={{
+              background: 'rgba(244, 63, 94, 0.14)',
+              border: '1px solid rgba(244, 63, 94, 0.36)',
+              color: '#FDA4AF',
+            }}
+          >
+            {isGuest
+              ? ar
+                ? 'مسح البيانات المحلية'
+                : 'Clear Local Data'
+              : ar
+                ? 'حذف الحساب'
+                : 'Delete Account'}
+          </button>
+        </div>
+      </section>
+
+      {/* Privacy Policy / Terms of Service Sheet */}
+      {legalDoc && (
+        <div className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center p-3">
+          <button
+            type="button"
+            aria-label="Close legal sheet"
+            onClick={() => setLegalDoc(null)}
+            className="absolute inset-0 bg-black/75 backdrop-blur-sm border-0 cursor-pointer"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="card-panel anim-up relative z-10 w-full max-w-[368px] max-h-[82dvh] rounded-3xl p-5 flex flex-col"
+            style={{ borderColor: 'var(--line-strong)' }}
+          >
+            <div className="flex items-center justify-between gap-2 pb-3" style={{ borderBottom: '1px solid var(--line)' }}>
+              <h3 className="font-ed text-xl font-bold m-0">
+                {legalDoc === 'privacy'
+                  ? ar
+                    ? 'سياسة الخصوصية — Focuzzz'
+                    : 'Privacy Policy — Focuzzz'
+                  : ar
+                    ? 'شروط الاستخدام — Focuzzz'
+                    : 'Terms of Service — Focuzzz'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setLegalDoc(null)}
+                className="card-panel press w-8 h-8 rounded-xl text-xs cursor-pointer"
+                style={{ color: 'var(--muted)' }}
+              >
+                ✕
+              </button>
+            </div>
+            <div className="overflow-y-auto no-scrollbar mt-3 space-y-3 text-xs leading-relaxed" style={{ color: 'var(--muted)' }}>
+              {legalDoc === 'privacy' ? (
+                <>
+                  <p className="m-0">
+                    {ar
+                      ? 'تحترم Focuzzz خصوصيتك. في وضع الضيف، تُحفظ مهامك وجلسات التركيز محليًا على جهازك فقط.'
+                      : 'Focuzzz respects your privacy. In Guest Mode, your tasks, focus sessions, and preferences stay strictly on your device.'}
+                  </p>
+                  <p className="m-0">
+                    {ar
+                      ? 'عند تسجيل الدخول، نزامن بريدك الإلكتروني واسم العرض والصورة الشخصية ومهامك وجلسات التركيز ورسائل غرف المذاكرة (تُحفظ حتى 180 يومًا) عبر Supabase لتتمكن من المتابعة بين التطبيق والويب.'
+                      : 'When signed in, we store your email, display name, optional profile photo, tasks, focus sessions, and study room messages (retained up to 180 days) in Supabase so your progress stays synced across mobile and web.'}
+                  </p>
+                  <p className="m-0">
+                    {ar
+                      ? 'لا نبيع بياناتك ولا نستخدم إعلانات طرف ثالث. يمكنك حذف حسابك وبياناتك في أي وقت من الإعدادات أو عبر التواصل معنا.'
+                      : 'We never sell your data or run third-party ad trackers. You can delete your account and associated data anytime from Settings or by emailing us.'}
+                  </p>
+                  <p className="m-0 font-semibold" style={{ color: 'var(--ink)' }}>
+                    {ar ? 'للاستفسارات وطلبات الخصوصية: ' : 'Privacy & support contact: '}
+                    <a href={`mailto:${SUPPORT_EMAIL}`} style={{ color: 'var(--a2)' }}>
+                      {SUPPORT_EMAIL}
+                    </a>
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="m-0">
+                    {ar
+                      ? 'باستخدامك لتطبيق Focuzzz فإنك توافق على الحفاظ على بيئة مذاكرة محترمة وآمنة داخل الغرف المشتركة.'
+                      : 'By using Focuzzz, you agree to keep shared study rooms respectful, constructive, and free of harassment or spam.'}
+                  </p>
+                  <p className="m-0">
+                    {ar
+                      ? 'أنت مسؤول عن الروابط والكورسات العامة التي تنشرها في مكتبة المجتمع، ويجب أن تحترم حقوق الملكية الفكرية.'
+                      : 'You are responsible for any public course links or messages you share in the Community Library and Study Rooms.'}
+                  </p>
+                  <p className="m-0">
+                    {ar
+                      ? 'تُقدم الخدمة كما هي لمساعدتك على التركيز، ويمكنك حذف حسابك ومغادرة المنصة في أي وقت.'
+                      : 'Focuzzz is provided as-is to support your study habits. You may delete your account and stop using the service at any time.'}
+                  </p>
+                  <p className="m-0 font-semibold" style={{ color: 'var(--ink)' }}>
+                    {ar ? 'التواصل والدعم: ' : 'Support contact: '}
+                    <a href={`mailto:${SUPPORT_EMAIL}`} style={{ color: 'var(--a2)' }}>
+                      {SUPPORT_EMAIL}
+                    </a>
+                  </p>
+                </>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setLegalDoc(null)}
+              className="primary-btn mt-4 h-10 rounded-xl text-xs font-bold cursor-pointer shrink-0"
+            >
+              {ar ? 'فهمت' : 'Close'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Account 2-Step Confirmation Modal */}
+      {deleteOpen && (
+        <div className="fixed inset-0 z-[75] flex items-center justify-center p-4">
+          <button
+            type="button"
+            aria-label="Cancel account deletion"
+            onClick={() => !deleting && setDeleteOpen(false)}
+            className="absolute inset-0 bg-black/75 backdrop-blur-sm border-0 cursor-pointer"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="card-panel anim-up relative z-10 w-full max-w-[348px] rounded-3xl p-5"
+            style={{ borderColor: 'rgba(244, 63, 94, 0.42)' }}
+          >
+            <h3 className="font-ed text-xl font-bold m-0" style={{ color: '#FDA4AF' }}>
+              {isGuest
+                ? ar
+                  ? 'مسح جميع البيانات المحلية؟'
+                  : 'Clear all local data?'
+                : ar
+                  ? 'حذف حساب Focuzzz نهائيًا؟'
+                  : 'Delete Focuzzz account?'}
+            </h3>
+            <p className="text-xs mt-2 mb-0 leading-relaxed" style={{ color: 'var(--muted)' }}>
+              {isGuest
+                ? ar
+                  ? 'سيتم مسح جميع المهام وجلسات التركيز والإعدادات المحفوظة على هذا الجهاز.'
+                  : 'This will remove all local tasks, focus sessions, and settings stored on this device.'
+                : ar
+                  ? `سيؤدي هذا إلى حذف مهامك وسجل جلساتك ورسائلك وملفك الشخصي من السحابة وتسجيل خروجك فورًا. لطلب تأكيد إضافي راسلنا على ${SUPPORT_EMAIL}.`
+                  : `This permanently deletes your tasks, study sessions, room messages, and profile from the cloud and signs you out. For full auth-record confirmation, contact ${SUPPORT_EMAIL}.`}
+            </p>
+            <div className="mt-3">
+              <label className="block text-[11px] font-semibold mb-1.5" style={{ color: 'var(--ink)' }}>
+                {ar ? 'اكتب DELETE للتأكيد:' : 'Type DELETE to confirm:'}
+              </label>
+              <input
+                type="text"
+                dir="ltr"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                placeholder="DELETE"
+                className="w-full h-10 rounded-xl px-3 text-xs font-mono-ed"
+                style={{ background: 'var(--bg)', border: '1px solid var(--line-strong)', color: 'var(--ink)' }}
+              />
+            </div>
+            {deleteError && (
+              <div className="mt-2 text-[11px] px-3 py-2 rounded-xl" style={{ background: 'rgba(244,63,94,0.14)', color: '#FDA4AF' }}>
+                {deleteError}
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2 mt-4">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteOpen(false)}
+                className="card-panel press h-10 rounded-xl text-xs font-semibold cursor-pointer"
+                style={{ color: 'var(--muted)' }}
+              >
+                {L.cancel}
+              </button>
+              <button
+                type="button"
+                id="confirm-delete-account-btn"
+                disabled={deleting || deleteConfirmText.trim().toUpperCase() !== 'DELETE'}
+                onClick={async () => {
+                  setDeleting(true);
+                  setDeleteError(null);
+                  const res = await onDeleteAccount();
+                  setDeleting(false);
+                  if (!res.ok) {
+                    setDeleteError(res.error || 'Failed to delete account');
+                  } else {
+                    setDeleteOpen(false);
+                  }
+                }}
+                className="press h-10 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-40"
+                style={{
+                  background: '#E11D48',
+                  border: 'none',
+                  color: '#FFFFFF',
+                }}
+              >
+                {deleting ? L.authLoading : ar ? 'تأكيد الحذف' : 'Confirm Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <WebCalloutCard text={L.webBannerText} btnLabel={L.webBannerBtn} onOpen={onOpenWebsite} />
     </div>

@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { MOODS, TAGS, THEMES, TXT } from '@/data/i18n';
-import { formatTimerClock, parseSmartDuration } from '@/lib/focusEngine';
+import { formatTimerClock, getTimeGreeting, parseSmartDuration } from '@/lib/focusEngine';
 import { LangKey, MoodKey, RoomMember, TaskItem, ThemeKey, TimerMode } from '@/types/focuzzz';
 import { CafeWindowScene, StandaloneCatMascot, UserAvatar } from './MascotAndAvatars';
 import { MiniPlayerLesson, YouTubeMiniPlayer } from './YouTubeMiniPlayer';
@@ -143,6 +143,7 @@ export function FocusTab({
   const isBreak = sessionType === 'break';
   const statusText = run ? (isBreak ? L.onBreakStatus : L.running) : stopped ? L.stopped : L.ready;
   const curThemeObj = THEMES.find((t) => t.k === theme) || THEMES[0];
+  const greetingText = getTimeGreeting(lang);
 
   const renderControls = () => {
     if (stopped) {
@@ -329,6 +330,14 @@ export function FocusTab({
           </button>
         </div>
       </header>
+
+      {/* Subtle Time-Aware Cozy Greeting (00:00–04:59 = Good night / Late night study) */}
+      <div className="fo-dim mt-2.5 flex items-center justify-between gap-2 px-0.5">
+        <span className="text-[11.5px] font-medium truncate" style={{ color: 'var(--muted)' }}>
+          {greetingText}
+          {myName && !isGuest ? `, ${myName}` : ''}
+        </span>
+      </div>
 
       {/* Active Task Banner OR Select Task Pill */}
       {hasActiveFocus ? (

@@ -14,6 +14,7 @@ import {
   computeFocusStats,
   createStudyRoom,
   deleteTaskItem,
+  deleteUserAccountData,
   ensureUserProfileSynced,
   extractInviteCode,
   loadCommunityCourses,
@@ -118,6 +119,7 @@ export function FocuzzzApp() {
 
   // Match SSR default ('obsidian' / 'en'); clientHydrated gates first UI paint until <head> theme+lang are adopted in useLayoutEffect
   const [clientReady, setClientReady] = useState(false);
+  const [isOnline, setIsOnline] = useState(true);
   const [theme, setTheme] = useState<ThemeKey>('obsidian');
   const [lang, setLang] = useState<LangKey>('en');
   const themeHydratedRef = useRef(false);
@@ -382,6 +384,23 @@ export function FocuzzzApp() {
     themeHydratedRef.current = true;
     setClientReady(true);
   }, []);
+
+  // Track online/offline connectivity so timer, local tasks & ambient audio keep working seamlessly offline
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setIsOnline(navigator.onLine);
+    const goOnline = () => {
+      setIsOnline(true);
+      if (supaUser) hydrateUserData(supaUser);
+    };
+    const goOffline = () => setIsOnline(false);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
+  }, [supaUser]);
 
   // 1. Parse ?invite=... and subscribe to Supabase Auth
   useEffect(() => {
@@ -1326,6 +1345,39 @@ export function FocuzzzApp() {
         ) : (
           <>
             <main className="flex-1 px-safe pt-safe pb-nav-scroll overflow-y-auto no-scrollbar">
+              {/* Clean Offline Banner & Retry State (Timer, Tasks & Ambient Audio remain 100% usable offline) */}
+              {!isOnline && (
+                <div
+                  id="offline-banner"
+                  className="card-panel mb-3 px-3 py-2 rounded-2xl flex items-center justify-between gap-2"
+                  style={{ borderColor: 'var(--line-strong)', background: 'var(--surface-2)' }}
+                >
+                  <div className="text-[11px] leading-snug min-w-0" style={{ color: 'var(--ink)' }}>
+                    <span className="font-bold">{lang === 'ar' ? 'وضع عدم الاتصال' : 'Offline mode'}</span>
+                    <span style={{ color: 'var(--muted)' }}>
+                      {lang === 'ar'
+                        ? ' · المؤقت والمهام والصوت تعمل محليًا. الغرف والمزامنة تحتاج إنترنت.'
+                        : ' · Timer, tasks & audio work locally. Rooms, sync & YouTube need internet.'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const onlineNow = typeof navigator !== 'undefined' ? navigator.onLine : true;
+                      setIsOnline(onlineNow);
+                      if (onlineNow) {
+                        hydrateUserData(supaUser);
+                        showToast(lang === 'ar' ? 'تمت استعادة الاتصال ✦' : 'Back online — syncing ✦');
+                      } else {
+                        showToast(lang === 'ar' ? 'لا يزال الجهاز غير متصل بالإنترنت' : 'Still offline — local focus stays active');
+                      }
+                    }}
+                    className="primary-btn h-7 px-2.5 rounded-xl text-[10.5px] font-bold shrink-0 cursor-pointer"
+                  >
+                    {lang === 'ar' ? 'إعادة' : 'Retry'}
+                  </button>
+                </div>
+              )}
               {tab === 'focus' && (
                 <FocusTab
                   lang={lang}
@@ -1622,6 +1674,37 @@ export function FocuzzzApp() {
                     setAuth('login');
                   }}
                   onOpenWebsite={openPathlyWebsite}
+                  onDeleteAccount={async () => {
+                    resetActiveTimer('up');
+                    if (supaUser) {
+                      const res = await deleteUserAccountData(supaUser);
+                      if (!res.ok) return res;
+                      setSupaUser(null);
+                    } else if (typeof window !== 'undefined') {
+                      const keys: string[] = [];
+                      for (let i = 0; i < window.localStorage.length; i++) {
+                        const k = window.localStorage.key(i);
+                        if (k && (k.startsWith('fz_pwa_') || k === 'focuzzz_guest_mode' || k.startsWith('focuzzz_'))) {
+                          keys.push(k);
+                        }
+                      }
+                      keys.forEach((k) => window.localStorage.removeItem(k));
+                    }
+                    setTasks([]);
+                    setSessions([]);
+                    setRooms([]);
+                    setActiveRoom(null);
+                    setFriends([]);
+                    setChatMsgs([]);
+                    setPhotoUrl(null);
+                    setUserName('');
+                    setAuthInitialView('welcome');
+                    setAuth('login');
+                    showToast(
+                      lang === 'ar' ? 'تم حذف بيانات الحساب بنجاح' : 'Account data deleted'
+                    );
+                    return { ok: true, error: null };
+                  }}
                 />
               )}
             </main>
