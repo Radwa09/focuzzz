@@ -6,6 +6,11 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.os.Build;
 import android.provider.Settings;
 import android.text.TextUtils;
 import com.getcapacitor.JSArray;
@@ -111,6 +116,69 @@ public class FocusBlockerPlugin extends Plugin {
             Boolean.TRUE.equals(active),
             endsAtMs != null ? endsAtMs : 0L
         );
+        call.resolve();
+    }
+
+    private static final int TIMER_NOTIF_ID = 1004;
+    private static final String TIMER_CHANNEL_ID = "focuzzz-timer";
+
+    /**
+     * Ongoing timer notification with a live chronometer, so the elapsed /
+     * remaining time keeps counting in the notification shade even while
+     * the web UI is backgrounded or killed. A plain scheduled notification
+     * is a static snapshot and appears frozen.
+     */
+    @PluginMethod
+    public void showTimerNotification(PluginCall call) {
+        Context context = getContext();
+        String title = call.getString("title", "Focuzzz");
+        String body = call.getString("body", "");
+        Long baseMs = call.getLong("baseMs", System.currentTimeMillis());
+        Boolean countDown = call.getBoolean("countDown", false);
+
+        NotificationManager manager =
+            (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager == null) { call.resolve(); return; }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(
+                TIMER_CHANNEL_ID, "Focuzzz Timer", NotificationManager.IMPORTANCE_LOW);
+            channel.setSound(null, null);
+            manager.createNotificationChannel(channel);
+        }
+        Intent openIntent = new Intent(context, MainActivity.class);
+        openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent contentIntent = PendingIntent.getActivity(
+            context, 0, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+            ? new Notification.Builder(context, TIMER_CHANNEL_ID)
+            : new Notification.Builder(context);
+        int iconId = context.getResources().getIdentifier(
+            "ic_stat_focuzzz", "drawable", context.getPackageName());
+        builder
+            .setSmallIcon(iconId != 0 ? iconId : android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setContentIntent(contentIntent)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(true)
+            .setWhen(baseMs != null ? baseMs : System.currentTimeMillis())
+            .setUsesChronometer(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            builder.setChronometerCountDown(Boolean.TRUE.equals(countDown));
+        }
+        manager.notify(TIMER_NOTIF_ID, builder.build());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void hideTimerNotification(PluginCall call) {
+        NotificationManager manager = (NotificationManager)
+            getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager != null) manager.cancel(TIMER_NOTIF_ID);
         call.resolve();
     }
 

@@ -3,6 +3,7 @@
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { TimerMode } from '@/types/focuzzz';
+import { hideNativeTimerNotification, showNativeTimerNotification } from '@/lib/focusBlocker';
 
 const TIMER_STORAGE_KEY = 'focuzzz_active_timer_v2';
 export const FOCUZZZ_CHANNEL_ID = 'focuzzz-timer';
@@ -434,6 +435,14 @@ export async function showOngoingTimerNotification(opts: {
     try {
       const check = await LocalNotifications.checkPermissions();
       if (check.display !== 'granted') return;
+      // Live chronometer notification so the time keeps counting in the
+      // shade; a scheduled notification is a frozen snapshot.
+      const countDown = mode !== 'up' && !!endTimestampMs && endTimestampMs > Date.now();
+      const baseMs = countDown
+        ? (endTimestampMs as number)
+        : Date.now() - Math.max(0, elapsedSec) * 1000;
+      const shown = await showNativeTimerNotification({ title, body: cleanLabel, baseMs, countDown });
+      if (shown) return;
       await ensureNotificationChannel();
       await LocalNotifications.schedule({
         notifications: [
@@ -468,6 +477,7 @@ export async function cancelOngoingTimerNotification(): Promise<void> {
   if (typeof window === 'undefined') return;
 
   if (Capacitor.isNativePlatform()) {
+    await hideNativeTimerNotification();
     try {
       await LocalNotifications.cancel({ notifications: [{ id: ONGOING_NOTIF_ID }] }).catch(() => {});
       await LocalNotifications.removeDeliveredNotificationsById({ ids: [ONGOING_NOTIF_ID] }).catch(() => {});

@@ -17,6 +17,13 @@ interface FocusBlockerPlugin {
   getInstalledApps(): Promise<{ apps: BlockableApp[] }>;
   setBlockedApps(options: { packages: string[] }): Promise<void>;
   setSessionActive(options: { active: boolean; endsAtMs: number }): Promise<void>;
+  showTimerNotification(options: {
+    title: string;
+    body: string;
+    baseMs: number;
+    countDown: boolean;
+  }): Promise<void>;
+  hideTimerNotification(): Promise<void>;
 }
 
 const FocusBlocker = registerPlugin<FocusBlockerPlugin>('FocusBlocker');
@@ -73,5 +80,30 @@ export async function syncFocusBlockerSession(active: boolean, endsAtMs = 0): Pr
     await FocusBlocker.setSessionActive({ active, endsAtMs });
   } catch {
     // Older APK without the plugin: blocking simply stays off.
+  }
+}
+
+/** Live chronometer timer notification (Android only). Returns false on older APKs. */
+export async function showNativeTimerNotification(options: {
+  title: string;
+  body: string;
+  baseMs: number;
+  countDown: boolean;
+}): Promise<boolean> {
+  if (!isFocusBlockerAvailable()) return false;
+  try {
+    await FocusBlocker.showTimerNotification(options);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function hideNativeTimerNotification(): Promise<void> {
+  if (!isFocusBlockerAvailable()) return;
+  try {
+    await FocusBlocker.hideTimerNotification();
+  } catch {
+    // Older APK without the method.
   }
 }
