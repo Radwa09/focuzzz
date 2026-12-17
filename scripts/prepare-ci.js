@@ -13,3 +13,8 @@ execSync('npx next build', {
   stdio: 'inherit',
   env: { ...process.env, CAPACITOR_BUILD: '1' },
 });
+
+const fs = require('node:fs');
+const path = require('node:path');
+const outIndex = path.join(process.cwd(), 'out', 'index.html');
+console.log(`::warning::prepare-ci cwd=${process.cwd()} outIndexExists=${fs.existsSync(outIndex)}`);
