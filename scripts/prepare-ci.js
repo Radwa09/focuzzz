@@ -52,3 +52,5 @@ console.log(`::warning::prepare-ci bundledIndexExists=${fs.existsSync(bundled)}`
 if (!fs.existsSync(bundled)) {
   throw new Error('[prepare-ci] Bundled index.html missing after copy');
 }
+
+// CI retry marker: previous Gradle run failed intermittently.
