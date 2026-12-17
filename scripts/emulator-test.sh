@@ -102,7 +102,7 @@ echo "::warning::EMULATOR_DIAG logcat=$($ADB logcat -d 2>/dev/null | grep -iE "A
 
 # Open the blocked app; the blocker should replace it with BlockActivity.
 $ADB shell am start -a android.settings.SETTINGS >/dev/null 2>&1
-sleep 6
+sleep 12
 echo "::warning::EMULATOR_DIAG block-log=$($ADB logcat -d 2>/dev/null | grep -iE "FocuzzzBlocker|BlockActivity" | tail -6 | tr '\n' '|' | head -c 700)"
 echo "::warning::EMULATOR_DIAG pid=$($ADB shell pidof $PKG 2>&1) focuswin=$($ADB shell dumpsys window windows 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp" | head -2 | tr '\n' ' ' | head -c 300)"
 FOCUS=$($ADB shell dumpsys activity activities 2>/dev/null | grep -E "ResumedActivity|topResumedActivity" | head -3 | tr '\n' ' ')
