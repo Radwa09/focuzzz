@@ -146,9 +146,19 @@ export function FocusTab({
 
   const renderControls = () => {
     if (stopped) {
-      const canSaveSession = hasActiveFocus || elapsed >= 5 || (mode !== 'up' && rem < mode * 60);
+      const canSaveSession = !isBreak && (hasActiveFocus || elapsed >= 5 || (mode !== 'up' && rem < mode * 60));
       return (
         <div className="mt-4 flex flex-col items-center gap-2.5">
+          {isBreak && (
+            <button
+              type="button"
+              onClick={onRestart}
+              className="primary-btn w-full max-w-[260px] h-12 rounded-full font-fun text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>☕</span>
+              <span>{lang === 'ar' ? 'إنهاء الاستراحة' : 'End Break'}</span>
+            </button>
+          )}
           {canSaveSession && (
             <button
               type="button"
@@ -335,7 +345,7 @@ export function FocusTab({
               />
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 font-mono-ed text-[10px] uppercase" style={{ color: 'var(--a2)' }}>
-                  <span>{L.activeTaskLbl}</span>
+                  <span>{isBreak ? (lang === 'ar' ? 'استراحة' : 'Break') : L.activeTaskLbl}</span>
                   {activeTag && (
                     <>
                       <span>·</span>
@@ -758,7 +768,7 @@ export function FocusTab({
           <div className="min-w-0">
             <div className="text-[12.5px] font-semibold truncate">{activeRoomName || L.noActiveRoom}</div>
             <div className="text-[11px]" style={{ color: 'var(--muted)' }}>
-              <span dir="ltr" className="tabular-nums">{members.filter((m) => m.active).length}</span>{'\u00A0'}{L.studyingNow}
+              <span dir="ltr" className="tabular-nums">{members.filter((m) => m.active).length}</span>{' '}{L.studyingNow}
             </div>
           </div>
         </div>

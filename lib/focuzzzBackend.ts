@@ -41,6 +41,7 @@ export interface ComputedFocusStats {
   weekMinutes: number[];
   todayWeekIndex: number;
   totalSessions: number;
+  todaySessions: number;
 }
 
 export interface RoomPresencePayload {
@@ -663,6 +664,7 @@ export function computeFocusStats(
   let todaySeconds = 0;
   let totalFocusSeconds = 0;
   let validFocusCount = 0;
+  let todaySessionCount = 0;
   const daySeconds = new Map<string, number>();
 
   for (const s of sessions) {
@@ -678,7 +680,7 @@ export function computeFocusStats(
     const k = localDateKey(s.completedAt);
     daySeconds.set(k, (daySeconds.get(k) || 0) + rawSec);
     totalFocusSeconds += rawSec;
-    if (k === todayKey) todaySeconds += rawSec;
+    if (k === todayKey) { todaySeconds += rawSec; todaySessionCount++; }
   }
 
   const todayMinutes = Math.floor(todaySeconds / 60);
@@ -737,6 +739,7 @@ export function computeFocusStats(
     weekMinutes,
     todayWeekIndex,
     totalSessions: validFocusCount,
+    todaySessions: todaySessionCount,
   };
 }
 

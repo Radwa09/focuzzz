@@ -1,11 +1,7 @@
 {
   "appId": "app.focuzzz.mobile",
   "appName": "Focuzzz",
-  "webDir": "public",
-  "server": {
-    "url": "https://focuzzz-web.vercel.app",
-    "cleartext": false
-  },
+  "webDir": "out",
   "android": {
     "backgroundColor": "#0A0A0B",
     "allowMixedContent": false

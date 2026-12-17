@@ -4,4 +4,6 @@
     <string name="title_activity_main">Focuzzz</string>
     <string name="package_name">app.focuzzz.mobile</string>
     <string name="custom_url_scheme">app.focuzzz.mobile</string>
+    <string name="focus_blocker_service_label">Focuzzz Focus Lock</string>
+    <string name="focus_blocker_service_description">Blocks the apps you choose while a Focuzzz focus session is running, so you can stay on task. It only checks which app is open; it never reads your screen or what you type.</string>
 </resources>

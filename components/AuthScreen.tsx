@@ -332,12 +332,11 @@ export function AuthScreen({
           {loading ? L.authLoading : isSignup ? L.signupBtn : L.loginBtn}
         </button>
 
-        {(
+        {googleEnabled && (
           <button
             type="button"
             disabled={loading}
             onClick={handleGoogle}
-            title={googleEnabled ? undefined : lang === 'ar' ? 'تسجيل الدخول عبر Google غير مفعّل على الخادم بعد' : 'Google sign-in is not enabled on this server yet'}
             className="card-panel press h-10 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             style={{ color: 'var(--ink)', borderColor: 'var(--line-strong)' }}
           >

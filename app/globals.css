@@ -113,7 +113,11 @@
 
 /* Sleeping/studying cat: darker violet outline + soft shadow so the cream mascot stands out on light Study Violet */
 [data-theme='lavender'] svg[data-mascot-mode] {
-  filter: drop-shadow(0 0 1.2px #4c1d95) drop-shadow(0 3px 5px rgba(76, 29, 149, 0.35));
+  filter: drop-shadow(0 0 1.6px #4c1d95) drop-shadow(0 3px 6px rgba(76, 29, 149, 0.45));
+}
+[data-theme='lavender'] svg[data-mascot-mode] [fill='#FAF7F2'] {
+  stroke: #7c6aa8;
+  stroke-width: 1.4;
 }
 
 [data-theme='lavender'] .card-panel {
@@ -178,7 +182,7 @@ body {
   padding-right: max(env(safe-area-inset-right, 0px), 16px);
 }
 .pb-nav-scroll {
-  padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(156px + env(safe-area-inset-bottom, 0px));
 }
 .bottom-nav-safe {
   bottom: max(env(safe-area-inset-bottom, 0px), 12px);

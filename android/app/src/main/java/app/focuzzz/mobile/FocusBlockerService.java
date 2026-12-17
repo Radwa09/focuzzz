@@ -1,0 +1,45 @@
+package app.focuzzz.mobile;
+
+import android.accessibilityservice.AccessibilityService;
+import android.content.Intent;
+import android.view.accessibility.AccessibilityEvent;
+
+/**
+ * Watches which app comes to the foreground. If a focus session is active
+ * and that app is on the user's own block list, the block screen is shown
+ * instead. It only reads the foreground package name from window-state
+ * events — it never reads screen content, text, or input.
+ */
+public class FocusBlockerService extends AccessibilityService {
+    private String lastBlockedPackage = null;
+    private long lastBlockAtMs = 0;
+
+    @Override
+    public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        CharSequence pkg = event.getPackageName();
+        if (pkg == null) return;
+        String packageName = pkg.toString();
+
+        if (!FocusBlockerStore.isBlocked(this, packageName)) {
+            if (!packageName.equals(getPackageName())) lastBlockedPackage = null;
+            return;
+        }
+
+        long now = System.currentTimeMillis();
+        // Debounce repeated window events from the same blocked app.
+        if (packageName.equals(lastBlockedPackage) && now - lastBlockAtMs < 1500) return;
+        lastBlockedPackage = packageName;
+        lastBlockAtMs = now;
+
+        Intent intent = new Intent(this, BlockActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        intent.putExtra(BlockActivity.EXTRA_BLOCKED_PACKAGE, packageName);
+        startActivity(intent);
+    }
+
+    @Override
+    public void onInterrupt() {
+        // Nothing to clean up: no state is held beyond the debounce fields.
+    }
+}

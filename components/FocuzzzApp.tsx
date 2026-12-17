@@ -69,6 +69,7 @@ import {
   showOngoingTimerNotification,
 } from '@/lib/focusEngine';
 import { loadStore, saveStore } from '@/lib/storage';
+import { syncFocusBlockerSession } from '@/lib/focusBlocker';
 import { PATHLY_APP_ORIGIN, getSupabaseClient } from '@/lib/supabase';
 import {
   AuthMode,
@@ -222,6 +223,21 @@ export function FocuzzzApp() {
   tasksRef.current = tasks;
   autoMuteRef.current = privacy.autoMuteChat;
   strictFocusLockRef.current = privacy.strictFocusLock;
+
+  // Android app blocking follows the timer: on only during a running focus
+  // session with Strict Focus Lock enabled (never during breaks).
+  useEffect(() => {
+    const active = run && sessionType === 'focus' && privacy.strictFocusLock;
+    let endsAtMs = 0;
+    if (active) {
+      const cur = timerStateRef.current;
+      endsAtMs =
+        cur.startTime !== null && cur.targetDurationMs !== null
+          ? cur.startTime + Math.max(0, cur.targetDurationMs - cur.pausedElapsedMs)
+          : Date.now() + 12 * 60 * 60 * 1000; // count-up failsafe cap
+    }
+    syncFocusBlockerSession(active, endsAtMs);
+  }, [run, sessionType, privacy.strictFocusLock]);
 
   const isGuest = !supaUser;
   const L = TXT[lang];

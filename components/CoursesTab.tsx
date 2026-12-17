@@ -32,6 +32,7 @@ export function CoursesTab({
   onOpenWebsite: () => void;
 }) {
   const L = TXT[lang];
+  const ar = lang === 'ar';
   const [search, setSearch] = useState('');
   const [subject, setSubject] = useState<string>('all');
   const [doneLessons, setDoneLessons] = useState<string[]>([]);
@@ -134,6 +135,14 @@ export function CoursesTab({
           </span>
         </div>
 
+        {filteredStructured.length === 0 && (
+          <div className="card-panel p-5 rounded-2xl text-center">
+            <div className="text-xs font-bold">{L.noResults}</div>
+            <p className="text-[11px] mt-1 mb-0" style={{ color: 'var(--muted)' }}>
+              {ar ? 'جرّبي كلمة بحث مختلفة أو غيّري التصنيف.' : 'Try a different search or category.'}
+            </p>
+          </div>
+        )}
         <div className="flex flex-col gap-3">
           {filteredStructured.map((course) => (
             <article key={course.id} className="card-panel p-3.5 rounded-2xl">
@@ -228,9 +237,13 @@ export function CoursesTab({
         {filteredCommunity.length === 0 ? (
           <div className="card-panel p-5 rounded-2xl text-center">
             <StandaloneCatMascot mode="sleep" compact />
-            <div className="text-xs font-bold mt-2">{L.emptyCoursesTitle}</div>
+            <div className="text-xs font-bold mt-2">{q ? L.noResults : L.emptyCoursesTitle}</div>
             <p className="text-[11px] mt-1 mb-0" style={{ color: 'var(--muted)' }}>
-              {L.emptyCoursesSub}
+              {q
+                ? ar
+                  ? 'مفيش كورسات مجتمع مطابقة لبحثك.'
+                  : 'No community courses match your search.'
+                : L.emptyCoursesSub}
             </p>
             <button
               type="button"

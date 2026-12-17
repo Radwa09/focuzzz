@@ -13,6 +13,14 @@ import {
   sendTestFocusNotification,
 } from '@/lib/focusEngine';
 import { ComputedFocusStats } from '@/lib/focuzzzBackend';
+import {
+  BlockableApp,
+  getFocusBlockerStatus,
+  isFocusBlockerAvailable,
+  listBlockableApps,
+  openFocusBlockerSettings,
+  saveBlockedApps,
+} from '@/lib/focusBlocker';
 import { LangKey, PrivacySettings } from '@/types/focuzzz';
 import { AdminMonitor } from './AdminMonitor';
 import { AvatarSVG, UserAvatar, WebCalloutCard } from './MascotAndAvatars';
@@ -71,9 +79,15 @@ export function PulseTab({
   const [goalInput, setGoalInput] = useState('');
   const [goalError, setGoalError] = useState<string | null>(null);
   const parsedGoal = parseSmartDuration(goalInput);
-  const fmtMins = (m: number) => (m <= 0 ? (lang === 'ar' ? '0 د' : '0m') : formatDurationHuman(Math.round(m) * 60, lang));
+  const fmtMins = (m: number) => (m <= 0 ? (lang === 'ar' ? '0 د' : '0m') : formatDurationHuman(Math.max(1, Math.round(m * 60)), lang));
   const [uploading, setUploading] = useState(false);
   const [notifStatus, setNotifStatus] = useState<NotifPermState>('prompt');
+  const blockerAvailable = isFocusBlockerAvailable();
+  const [blockerEnabled, setBlockerEnabled] = useState<boolean | null>(null);
+  const [blockedApps, setBlockedApps] = useState<string[]>([]);
+  const [blockableApps, setBlockableApps] = useState<BlockableApp[]>([]);
+  const [appSearch, setAppSearch] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [notifNotice, setNotifNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -83,6 +97,41 @@ export function PulseTab({
   useEffect(() => {
     getNotificationPermissionStatus().then(setNotifStatus);
   }, []);
+
+  useEffect(() => {
+    if (!blockerAvailable) return;
+    const refresh = () => {
+      getFocusBlockerStatus().then((status) => {
+        if (!status) return;
+        setBlockerEnabled(status.accessibilityEnabled);
+        setBlockedApps(status.blockedPackages);
+      });
+    };
+    refresh();
+    // Re-check after returning from Android Settings.
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [blockerAvailable]);
+
+  const togglePicker = async () => {
+    const next = !pickerOpen;
+    setPickerOpen(next);
+    if (next && blockableApps.length === 0) {
+      setBlockableApps(await listBlockableApps());
+    }
+  };
+
+  const toggleBlockedApp = (packageName: string) => {
+    const next = blockedApps.includes(packageName)
+      ? blockedApps.filter((pkg) => pkg !== packageName)
+      : [...blockedApps, packageName];
+    setBlockedApps(next);
+    saveBlockedApps(next);
+  };
 
   const handleEnableNotif = async () => {
     setNotifNotice(null);
@@ -196,7 +245,7 @@ export function PulseTab({
               {ar ? `${stats.goalPercent}% من هدف ${fmtMins(dailyGoalMin)}` : `${stats.goalPercent}% of ${fmtMins(dailyGoalMin)} goal`}
             </div>
             <div className="font-sans tabular-nums text-[11px] mt-1" style={{ color: 'var(--muted)' }}>
-              {stats.totalSessions} {ar ? 'جلسة مسجلة' : 'sessions logged'}
+              {stats.todaySessions} {ar ? 'جلسة اليوم' : 'sessions today'} · {stats.totalSessions} {ar ? 'إجمالًا' : 'total'}
             </div>
           </div>
         </div>
@@ -360,7 +409,7 @@ export function PulseTab({
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
-              <h2 className="font-ed text-base font-bold m-0 truncate">{L.profilePhotoTitle}</h2>
+              <h2 className="font-ed text-base font-bold m-0 leading-snug">{L.profilePhotoTitle}</h2>
             </div>
             <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--muted)' }}>
               {isGuest
@@ -490,6 +539,107 @@ export function PulseTab({
           <div>· {L.note2}</div>
         </div>
       </section>
+
+
+      {/* Android App Blocking (Strict Focus Lock) */}
+      {blockerAvailable && (
+        <section className="card-panel mt-4 p-4 rounded-2xl">
+          <h2 className="font-ed text-xl font-semibold m-0">
+            {ar ? 'حظر التطبيقات أثناء التركيز' : 'Block apps while focusing'}
+          </h2>
+          <p className="text-xs mt-0.5 mb-0" style={{ color: 'var(--muted)' }}>
+            {ar
+              ? 'اختار التطبيقات اللي تتقفل وقت جلسة التركيز لما قفل التركيز الصارم يكون مفعّل. الحظر بيشتغل بس أثناء الجلسة، وFocuzzz بيشوف اسم التطبيق المفتوح فقط — مش بيقرأ الشاشة ولا اللي بتكتبه.'
+              : 'Pick the apps that get blocked during a focus session while Strict Focus Lock is on. Blocking only runs during the session, and Focuzzz only sees which app is open — never your screen or what you type.'}
+          </p>
+
+          {blockerEnabled === false && (
+            <div className="mt-3">
+              <p className="text-[11.5px] px-3 py-2 rounded-xl" style={{ background: 'var(--soft)', color: 'var(--a2)' }}>
+                {ar
+                  ? 'خطوة أخيرة: فعّل خدمة "Focuzzz Focus Lock" من إعدادات إمكانية الوصول في موبايلك.'
+                  : 'One last step: enable the "Focuzzz Focus Lock" service in your phone’s Accessibility settings.'}
+              </p>
+              <button
+                type="button"
+                onClick={openFocusBlockerSettings}
+                className="primary-btn h-10 px-4 rounded-xl text-xs font-bold cursor-pointer mt-2"
+              >
+                {ar ? 'افتح إعدادات إمكانية الوصول' : 'Open Accessibility settings'}
+              </button>
+            </div>
+          )}
+          {blockerEnabled === true && (
+            <p className="text-[11.5px] mt-3 font-semibold" style={{ color: 'var(--a2)' }}>
+              {ar ? 'خدمة الحظر مفعّلة ✓' : 'Blocking service enabled ✓'}
+            </p>
+          )}
+
+          <div className="flex items-center justify-between gap-2 mt-3">
+            <span className="text-xs" style={{ color: 'var(--muted)' }}>
+              {ar ? `${blockedApps.length} تطبيق محظور` : `${blockedApps.length} apps blocked`}
+            </span>
+            <button
+              type="button"
+              onClick={togglePicker}
+              className="card-panel press h-9 px-3 rounded-xl text-[11px] font-bold cursor-pointer"
+              style={{ color: 'var(--a2)', borderColor: 'var(--a1)' }}
+            >
+              {pickerOpen ? (ar ? 'إغلاق القائمة' : 'Close list') : ar ? 'اختيار التطبيقات' : 'Choose apps'}
+            </button>
+          </div>
+
+          {pickerOpen && (
+            <div className="mt-3">
+              <input
+                value={appSearch}
+                onChange={(e) => setAppSearch(e.target.value)}
+                placeholder={ar ? 'دوّر على تطبيق…' : 'Search apps…'}
+                className="w-full h-10 px-3 rounded-xl text-xs outline-none"
+                style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
+              />
+              <div className="mt-2 max-h-72 overflow-y-auto divide-y" style={{ borderColor: 'var(--line)' }}>
+                {blockableApps
+                  .filter((app) => app.label.toLowerCase().includes(appSearch.trim().toLowerCase()))
+                  .map((app) => {
+                    const checked = blockedApps.includes(app.packageName);
+                    return (
+                      <button
+                        key={app.packageName}
+                        type="button"
+                        onClick={() => toggleBlockedApp(app.packageName)}
+                        className="w-full flex items-center gap-3 py-2.5 text-start cursor-pointer bg-transparent"
+                        style={{ borderColor: 'var(--line)' }}
+                      >
+                        <span
+                          className="w-5 h-5 rounded-md shrink-0 flex items-center justify-center text-[11px] font-bold"
+                          style={{
+                            border: `1px solid ${checked ? 'var(--a1)' : 'var(--line-strong)'}`,
+                            background: checked ? 'var(--a1)' : 'transparent',
+                            color: 'var(--on-a1)',
+                          }}
+                        >
+                          {checked ? '✓' : ''}
+                        </span>
+                        <span className="flex-1 min-w-0">
+                          <span className="block text-[13px] font-semibold truncate">{app.label}</span>
+                          <span className="block text-[10px] truncate" dir="ltr" style={{ color: 'var(--muted)' }}>
+                            {app.packageName}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                {blockableApps.length === 0 && (
+                  <p className="text-xs py-3" style={{ color: 'var(--muted)' }}>
+                    {ar ? 'بنحمّل قائمة التطبيقات…' : 'Loading your apps…'}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Background Timer Notifications (Android Channel + Permission Status + Test) */}
       <section className="card-panel mt-4 p-4 rounded-2xl">

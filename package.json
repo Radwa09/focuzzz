@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "build:capacitor": "CAPACITOR_BUILD=1 next build && npx cap sync android"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.0",
