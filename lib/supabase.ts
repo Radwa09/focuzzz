@@ -6,7 +6,9 @@ export const SUPABASE_URL =
 export const SUPABASE_KEY =
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  '';
+  // Publishable (public) key fallback so bundled/CI builds without env vars
+  // still reach the backend; row-level security is what protects the data.
+  'sb_publishable_siWMqJZvScgjYzHNybKptQ_wxYAxr8B';
 
 export const PATHLY_APP_ORIGIN =
   process.env.NEXT_PUBLIC_FOCUZZZ_STUDY_ORIGIN || 'https://focuzzz-study.vercel.app';

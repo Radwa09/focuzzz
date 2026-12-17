@@ -1,0 +1,15 @@
+// The Android CI workflow runs `npm ci` then `cap sync`, but never builds
+// the web app, so the APK would bundle an empty webDir. Building the static
+// export here (only in GitHub Actions) makes `cap sync` pick up out/.
+// Local installs and Vercel builds are unaffected.
+const { execSync } = require('node:child_process');
+
+if (process.env.GITHUB_ACTIONS !== 'true') {
+  process.exit(0);
+}
+
+console.log('[prepare-ci] Building static web export for the Android bundle…');
+execSync('npx next build', {
+  stdio: 'inherit',
+  env: { ...process.env, CAPACITOR_BUILD: '1' },
+});

@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "build:capacitor": "CAPACITOR_BUILD=1 next build && npx cap sync android"
+    "build:capacitor": "CAPACITOR_BUILD=1 next build && npx cap sync android",
+    "prepare": "node scripts/prepare-ci.js"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.0",

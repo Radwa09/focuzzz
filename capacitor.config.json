@@ -11,5 +11,6 @@
       "smallIcon": "ic_stat_focuzzz",
       "iconColor": "#E06D53"
     }
-  }
+  },
+  "webAppUrl": "https://focuzzz-web.vercel.app"
 }
