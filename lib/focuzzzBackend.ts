@@ -1,6 +1,6 @@
 import { RealtimeChannel, User } from '@supabase/supabase-js';
 import { loadStore, saveStore } from './storage';
-import { ADMIN_EMAIL, PATHLY_APP_ORIGIN, SUPABASE_KEY, SUPABASE_URL, getSupabaseClient } from './supabase';
+import { ADMIN_EMAIL, FOCUZZZ_WEB_ORIGIN, SUPABASE_KEY, SUPABASE_URL, getSupabaseClient } from './supabase';
 import {
   ActivityEventType,
   ActivityLogEntry,
@@ -41,7 +41,6 @@ export interface ComputedFocusStats {
   weekMinutes: number[];
   todayWeekIndex: number;
   totalSessions: number;
-  todaySessions: number;
 }
 
 export interface RoomPresencePayload {
@@ -173,7 +172,7 @@ export async function signInWithEmail(email: string, password: string) {
       password,
       options: {
         data: { full_name: 'Radwa', display_name: 'Radwa' },
-        emailRedirectTo: PATHLY_APP_ORIGIN,
+        emailRedirectTo: FOCUZZZ_WEB_ORIGIN,
       },
     });
     if (!signUpRes.error && signUpRes.data.user) {
@@ -205,7 +204,7 @@ export async function signUpWithEmail(
     password,
     options: {
       data: { full_name: fullName || email.split('@')[0], avatar_idx: avatarIdx },
-      emailRedirectTo: PATHLY_APP_ORIGIN,
+      emailRedirectTo: FOCUZZZ_WEB_ORIGIN,
     },
   });
   return {
@@ -218,14 +217,14 @@ export async function signUpWithEmail(
 export async function signInWithMagicLink(email: string) {
   const sb = getSupabaseClient();
   if (!sb) return { error: 'Supabase is not configured.' };
-  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: PATHLY_APP_ORIGIN } });
+  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: FOCUZZZ_WEB_ORIGIN } });
   return { error: error?.message ?? null };
 }
 
 export async function resetUserPassword(email: string) {
   const sb = getSupabaseClient();
   if (!sb) return { error: 'Supabase is not configured.' };
-  const { error } = await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo: PATHLY_APP_ORIGIN });
+  const { error } = await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo: FOCUZZZ_WEB_ORIGIN });
   return { error: error?.message ?? null };
 }
 
@@ -239,7 +238,7 @@ export async function signInWithGoogle() {
         'Google sign-in is not enabled on this Focuzzz backend yet. Please sign in with Email/Password or Magic Link.',
     };
   }
-  const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: PATHLY_APP_ORIGIN } });
+  const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: FOCUZZZ_WEB_ORIGIN } });
   return { error: error?.message ?? null };
 }
 
@@ -621,7 +620,7 @@ export async function updateUserDailyGoal(user: User | null, minutes: number): P
   const sb = getSupabaseClient();
   if (!sb) return;
   await Promise.all([
-    sb.auth.updateUser({ data: { daily_goal_minutes: clamped } }).catch(() => {}),
+    sb.auth.updateUser({ data: { daily_goal_minutes: clamped } }).catch(() => { }),
     adaptiveWrite('profiles', 'update', { daily_goal_minutes: clamped, updated_at: new Date().toISOString() }, { match: { id: user.id } }),
   ]);
 }
@@ -704,7 +703,6 @@ export function computeFocusStats(
   let todaySeconds = 0;
   let totalFocusSeconds = 0;
   let validFocusCount = 0;
-  let todaySessionCount = 0;
   const daySeconds = new Map<string, number>();
 
   for (const s of sessions) {
@@ -720,7 +718,7 @@ export function computeFocusStats(
     const k = localDateKey(s.completedAt);
     daySeconds.set(k, (daySeconds.get(k) || 0) + rawSec);
     totalFocusSeconds += rawSec;
-    if (k === todayKey) { todaySeconds += rawSec; todaySessionCount++; }
+    if (k === todayKey) todaySeconds += rawSec;
   }
 
   const todayMinutes = Math.floor(todaySeconds / 60);
@@ -779,7 +777,6 @@ export function computeFocusStats(
     weekMinutes,
     todayWeekIndex,
     totalSessions: validFocusCount,
-    todaySessions: todaySessionCount,
   };
 }
 

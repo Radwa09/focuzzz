@@ -134,7 +134,7 @@ Copy `.env.example` to `.env.local` and fill in your Supabase project details (n
 ```env
 NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_supabase_publishable_or_anon_key
-NEXT_PUBLIC_PATHLY_APP_ORIGIN=https://your-web-platform.vercel.app
+NEXT_PUBLIC_FOCUZZZ_WEB_ORIGIN=https://focuzzz-study.vercel.app
 NEXT_PUBLIC_ADMIN_EMAIL=admin@example.com
 ```
 

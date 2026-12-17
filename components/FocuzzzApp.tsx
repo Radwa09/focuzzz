@@ -71,7 +71,7 @@ import {
 } from '@/lib/focusEngine';
 import { loadStore, saveStore } from '@/lib/storage';
 import { syncFocusBlockerSession } from '@/lib/focusBlocker';
-import { PATHLY_APP_ORIGIN, getSupabaseClient } from '@/lib/supabase';
+import { FOCUZZZ_WEB_ORIGIN, getSupabaseClient } from '@/lib/supabase';
 import {
   AuthMode,
   ChatMessage,
@@ -255,9 +255,9 @@ export function FocuzzzApp() {
     setTimeout(() => setTopBanner((cur) => (cur === alert ? null : cur)), 5500);
   };
 
-  const openPathlyWebsite = () => {
+  const openFocuzzzWebsite = () => {
     if (typeof window !== 'undefined') {
-      window.open(PATHLY_APP_ORIGIN, '_blank', 'noopener,noreferrer');
+      window.open(FOCUZZZ_WEB_ORIGIN, '_blank', 'noopener,noreferrer');
     }
   };
 
@@ -1339,7 +1339,7 @@ export function FocuzzzApp() {
                 } catch { }
                 setAuth('app');
               }}
-              onOpenWebsite={openPathlyWebsite}
+              onOpenWebsite={openFocuzzzWebsite}
             />
           </div>
         ) : (
@@ -1627,7 +1627,7 @@ export function FocuzzzApp() {
                     showToast(L.taskLinkedToast.replace('{t}', ls.title[lang]));
                   }}
                   onWatchLesson={handleOpenMiniPlayer}
-                  onOpenWebsite={openPathlyWebsite}
+                  onOpenWebsite={openFocuzzzWebsite}
                 />
               )}
 
@@ -1673,7 +1673,7 @@ export function FocuzzzApp() {
                     }
                     setAuth('login');
                   }}
-                  onOpenWebsite={openPathlyWebsite}
+                  onOpenWebsite={openFocuzzzWebsite}
                   onDeleteAccount={async () => {
                     resetActiveTimer('up');
                     if (supaUser) {

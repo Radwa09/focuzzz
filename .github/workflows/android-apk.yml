@@ -33,7 +33,7 @@ jobs:
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL || 'https://jmlywnencedbherpyayr.supabase.co' }}
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_siWMqJZvScgjYzHNybKptQ_wxYAxr8B' }}
-          NEXT_PUBLIC_PATHLY_APP_ORIGIN: ${{ secrets.NEXT_PUBLIC_PATHLY_APP_ORIGIN || 'https://pathly-sandy.vercel.app' }}
+          NEXT_PUBLIC_FOCUZZZ_WEB_ORIGIN: ${{ secrets.NEXT_PUBLIC_FOCUZZZ_WEB_ORIGIN || 'https://focuzzz-study.vercel.app' }}
         run: |
           npm run build
           test -f out/index.html

@@ -12,10 +12,12 @@ export const SUPABASE_KEY =
 
 export const APP_VERSION = '1.1.0';
 export const BUILD_NUMBER = 2;
-export const SUPPORT_EMAIL = 'rebecca800000@gmail.com';
+export const SUPPORT_EMAIL = 'a7medmo2511@gmail.com';
 
-export const PATHLY_APP_ORIGIN =
-  process.env.NEXT_PUBLIC_PATHLY_APP_ORIGIN || 'https://pathly-sandy.vercel.app';
+export const FOCUZZZ_WEB_ORIGIN =
+  process.env.NEXT_PUBLIC_FOCUZZZ_WEB_ORIGIN ||
+  process.env.NEXT_PUBLIC_PATHLY_APP_ORIGIN ||
+  'https://focuzzz-study.vercel.app';
 
 export const ADMIN_EMAIL = (process.env.NEXT_PUBLIC_ADMIN_EMAIL || 'aliradwa999@gmail.com')
   .trim()
