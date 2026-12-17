@@ -663,7 +663,11 @@ export function FocuzzzApp() {
     timerStateRef.current = saved;
     setMode(saved.mode);
     setActiveTaskId(saved.activeTaskId);
-    setActiveSkill(saved.activeSkill);
+    setActiveSkill(
+      saved.sessionType !== 'break' && saved.activeSkill && /break|استراحة/i.test(saved.activeSkill)
+        ? null
+        : saved.activeSkill
+    );
     setSessionType(saved.sessionType === 'break' ? 'break' : 'focus');
     setInterruptions(saved.interruptions);
     const snap = computeTimerSnapshot(saved, Date.now());
@@ -1086,10 +1090,12 @@ export function FocuzzzApp() {
     const snap = computeTimerSnapshot(cur, Date.now());
     const durationSeconds = Math.max(0, snap.elapsedSec);
     const loggedMin = Math.floor(durationSeconds / 60);
+    const isBreak = cur.sessionType === 'break';
+    const skillLabel =
+      activeSkill && (isBreak || !/break|استراحة/i.test(activeSkill)) ? activeSkill : null;
     const title = activeTask
       ? activeTask.title
-      : activeSkill || (cur.mode === 'up' ? L.countUp : `${cur.mode}m Pomodoro`);
-    const isBreak = cur.sessionType === 'break';
+      : skillLabel || (cur.mode === 'up' ? L.countUp : `${cur.mode}m Pomodoro`);
     if (activeTask) {
       const updatedTask = { ...activeTask, done: true };
       const nextTasks = tasks.map((t) => (t.id === activeTask.id ? updatedTask : t));
@@ -1114,7 +1120,7 @@ export function FocuzzzApp() {
       durationMin: loggedMin,
       sessionType: isBreak ? 'break' : 'focus',
       taskId: activeTask?.id,
-      skill: activeTask?.skill || activeSkill || undefined,
+      skill: activeTask?.skill || skillLabel || undefined,
       completedAt: new Date().toISOString(),
     });
     setSessions(updatedSessions);

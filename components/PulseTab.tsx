@@ -245,7 +245,7 @@ export function PulseTab({
               {ar ? `${stats.goalPercent}% من هدف ${fmtMins(dailyGoalMin)}` : `${stats.goalPercent}% of ${fmtMins(dailyGoalMin)} goal`}
             </div>
             <div className="font-sans tabular-nums text-[11px] mt-1" style={{ color: 'var(--muted)' }}>
-              {stats.todaySessions} {ar ? 'جلسة اليوم' : 'sessions today'} · {stats.totalSessions} {ar ? 'إجمالًا' : 'total'}
+              {stats.todaySessions} {ar ? 'جلسة اليوم' : stats.todaySessions === 1 ? 'session today' : 'sessions today'} · {stats.totalSessions} {ar ? 'إجمالًا' : 'total'}
             </div>
           </div>
         </div>
@@ -411,7 +411,7 @@ export function PulseTab({
             <div className="flex items-center gap-1.5">
               <h2 className="font-ed text-base font-bold m-0 leading-snug">{L.profilePhotoTitle}</h2>
             </div>
-            <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--muted)' }}>
+            <div className="text-[11px] mt-0.5" style={{ color: 'var(--muted)' }}>
               {isGuest
                 ? `${L.guestBadge} · ${L.signInRequiredBadge}`
                 : userEmail
