@@ -15,10 +15,11 @@ execSync('npx next build', {
 });
 
 try {
-  execSync('npx cap sync android', { stdio: 'inherit' });
+  const out = execSync('npx cap sync android', { encoding: 'utf8' });
   console.log('::warning::prepare-ci cap sync ok');
 } catch (e) {
-  console.log(`::warning::prepare-ci cap sync failed: ${e.message}`);
+  const detail = `${e.stdout || ''} ${e.stderr || ''}`.replace(/\s+/g, ' ').slice(-600);
+  console.log(`::warning::prepare-ci cap sync failed: ${detail}`);
 }
 
 const fs = require('node:fs');
