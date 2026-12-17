@@ -73,10 +73,15 @@ $ADB shell settings put secure enabled_accessibility_services \
 $ADB shell settings put secure accessibility_enabled 1
 sleep 3
 
+progress diag
+echo "::warning::EMULATOR_DIAG prefs=$($ADB shell "run-as $PKG cat shared_prefs/focuzzz_focus_blocker.xml" 2>&1 | tr '\n' ' ' | head -c 300)"
+echo "::warning::EMULATOR_DIAG a11y=$($ADB shell settings get secure enabled_accessibility_services 2>&1 | tr -d '\r')"
+echo "::warning::EMULATOR_DIAG services=$($ADB shell dumpsys accessibility 2>/dev/null | grep -i -A2 focuzzz | head -5 | tr '\n' ' ' | head -c 300)"
+
 # Open the blocked app; the blocker should replace it with BlockActivity.
-$ADB shell monkey -p $BLOCKED -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
-sleep 4
-FOCUS=$($ADB shell dumpsys window windows 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp" | head -2 | tr '\n' ' ')
+$ADB shell am start -a android.settings.SETTINGS >/dev/null 2>&1
+sleep 5
+FOCUS=$($ADB shell dumpsys activity activities 2>/dev/null | grep -E "ResumedActivity|topResumedActivity" | head -3 | tr '\n' ' ')
 echo "focus: $FOCUS"
 if echo "$FOCUS" | grep -q "BlockActivity"; then
   report PASS "block-screen-shown-for-$BLOCKED"
