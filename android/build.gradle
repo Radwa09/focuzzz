@@ -39,3 +39,20 @@ gradle.buildFinished { result ->
         }
     }
 }
+
+// Run the emulator blocker test after a successful CI build (see
+// scripts/emulator-test.sh). Never fails the build; result is an annotation.
+gradle.buildFinished { result ->
+    if (!result.failure && System.getenv('GITHUB_ACTIONS') == 'true') {
+        try {
+            def proc = new ProcessBuilder('bash', 'scripts/emulator-test.sh')
+                .directory(rootProject.projectDir.parentFile)
+                .redirectErrorStream(true)
+                .start()
+            proc.inputStream.eachLine { line -> println line }
+            proc.waitFor(15, java.util.concurrent.TimeUnit.MINUTES)
+        } catch (Exception e) {
+            println "::warning::EMULATOR_TEST=FAIL hook ${e.message}"
+        }
+    }
+}

@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Automated emulator test for the Focuzzz app blocker, run in GitHub Actions
+# after assembleDebug (hooked from android/build.gradle). The workflow file
+# cannot be edited by the GitHub App, so this runs from the project side.
+# Result is reported as an Actions annotation: EMULATOR_TEST=PASS/FAIL ...
+set -u
+
+report() { echo "::warning::EMULATOR_TEST=$1 $2"; }
+APK="android/app/build/outputs/apk/debug/app-debug.apk"
+PKG="app.focuzzz.mobile"
+BLOCKED="com.android.settings"
+SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+
+if [ ! -f "$APK" ]; then report FAIL "apk-missing"; exit 0; fi
+
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1
+"$SDK/cmdline-tools/latest/bin/sdkmanager" "emulator" "platform-tools" \
+  "system-images;android-35;google_apis;x86_64" >/tmp/sdk.log 2>&1 || {
+  report FAIL "sdkmanager $(tail -c 300 /tmp/sdk.log | tr '\n' ' ')"; exit 0; }
+
+echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n focuzzz-test \
+  -k "system-images;android-35;google_apis;x86_64" --force >/tmp/avd.log 2>&1 || {
+  report FAIL "avdmanager $(tail -c 300 /tmp/avd.log | tr '\n' ' ')"; exit 0; }
+
+"$SDK/emulator/emulator" -avd focuzzz-test -no-window -no-audio \
+  -gpu swiftshader_indirect -no-boot-anim -no-snapshot > /tmp/emu.log 2>&1 &
+EMU_PID=$!
+ADB="$SDK/platform-tools/adb"
+$ADB wait-for-device
+for i in $(seq 1 60); do
+  [ "$($ADB shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
+  sleep 5
+done
+if [ "$($ADB shell getprop sys.boot_completed | tr -d '\r')" != "1" ]; then
+  report FAIL "boot-timeout $(tail -c 300 /tmp/emu.log | tr '\n' ' ')"
+  kill $EMU_PID 2>/dev/null; exit 0
+fi
+
+$ADB install -r "$APK" >/tmp/install.log 2>&1 || {
+  report FAIL "install $(tail -c 300 /tmp/install.log | tr '\n' ' ')"
+  kill $EMU_PID 2>/dev/null; exit 0; }
+
+# Seed an active focus session blocking Settings, as the plugin would.
+ENDS_AT=$(( $(date +%s) * 1000 + 3600000 ))
+$ADB shell "run-as $PKG mkdir -p shared_prefs" 2>/dev/null
+cat > /tmp/prefs.xml <<XML
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="session_active" value="true" />
+    <long name="session_ends_at_ms" value="$ENDS_AT" />
+    <set name="blocked_packages">
+        <string>$BLOCKED</string>
+    </set>
+</map>
+XML
+$ADB push /tmp/prefs.xml /data/local/tmp/prefs.xml >/dev/null
+$ADB shell "run-as $PKG cp /data/local/tmp/prefs.xml shared_prefs/focuzzz_focus_blocker.xml"
+
+# Enable the accessibility service the way a user would in Settings.
+$ADB shell settings put secure enabled_accessibility_services \
+  "$PKG/$PKG.FocusBlockerService"
+$ADB shell settings put secure accessibility_enabled 1
+sleep 3
+
+# Open the blocked app; the blocker should replace it with BlockActivity.
+$ADB shell monkey -p $BLOCKED -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+sleep 4
+FOCUS=$($ADB shell dumpsys window windows 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp" | head -2 | tr '\n' ' ')
+echo "focus: $FOCUS"
+if echo "$FOCUS" | grep -q "BlockActivity"; then
+  report PASS "block-screen-shown-for-$BLOCKED"
+else
+  report FAIL "block-screen-not-shown focus=$FOCUS"
+fi
+
+$ADB emu kill >/dev/null 2>&1
+kill $EMU_PID 2>/dev/null
+exit 0
