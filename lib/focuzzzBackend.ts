@@ -40,6 +40,7 @@ export interface ComputedFocusStats {
   weekHours: number[];
   weekMinutes: number[];
   todayWeekIndex: number;
+  todaySessions: number;
   totalSessions: number;
 }
 
@@ -702,6 +703,7 @@ export function computeFocusStats(
 
   let todaySeconds = 0;
   let totalFocusSeconds = 0;
+  let todaySessions = 0;
   let validFocusCount = 0;
   const daySeconds = new Map<string, number>();
 
@@ -718,7 +720,10 @@ export function computeFocusStats(
     const k = localDateKey(s.completedAt);
     daySeconds.set(k, (daySeconds.get(k) || 0) + rawSec);
     totalFocusSeconds += rawSec;
-    if (k === todayKey) todaySeconds += rawSec;
+    if (k === todayKey) {
+      todaySeconds += rawSec;
+      todaySessions++;
+    }
   }
 
   const todayMinutes = Math.floor(todaySeconds / 60);
@@ -776,6 +781,7 @@ export function computeFocusStats(
     weekHours,
     weekMinutes,
     todayWeekIndex,
+    todaySessions,
     totalSessions: validFocusCount,
   };
 }
