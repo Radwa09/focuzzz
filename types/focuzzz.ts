@@ -168,15 +168,20 @@ export interface RoomJoinRequest {
 
 export interface FriendItem {
   id: string;
+  friendshipId?: string;
   userId: string;
   name: string;
   handle: string;
-  status: 'studying' | 'break' | 'offline';
+  email?: string;
+  friendshipStatus: 'accepted' | 'pending_incoming' | 'pending_outgoing';
+  status: 'studying' | 'online' | 'break' | 'offline';
   roomName?: string;
   roomId?: string;
+  taskTitle?: string;
   sec: number;
   avatarUrl?: string | null;
   avatarIdx: number;
+  lastSeenAt?: string;
 }
 
 export interface PrivacySettings {
@@ -185,6 +190,7 @@ export interface PrivacySettings {
   studyBuddy: boolean;
   autoMuteChat: boolean;
   strictFocusLock: boolean;
+  muteFriendAlerts: boolean;
 }
 
 export interface SessionReceipt {

@@ -38,6 +38,7 @@ export function LoungeTab({
   onWarmMember,
   onSendChat,
   onJoinFriendRoom,
+  onRespondFriendRequest,
 }: {
   lang: LangKey;
   isGuest: boolean;
@@ -63,6 +64,7 @@ export function LoungeTab({
   onWarmMember: (name: string) => void;
   onSendChat: (text: string) => void;
   onJoinFriendRoom: (roomId: string, roomName: string) => void;
+  onRespondFriendRequest: (friendshipId: string, action: 'accept' | 'decline') => void;
 }) {
   const L = TXT[lang];
   const [chatInput, setChatInput] = useState('');
@@ -515,47 +517,166 @@ export function LoungeTab({
         </>
       )}
 
-      {/* Real Friends Strip */}
-      {friends.length > 0 && (
-        <div className="card-panel mt-4 p-3 rounded-2xl">
-          <div className="text-[11px] font-bold mb-2" style={{ color: 'var(--a2)' }}>
-            {L.myFriendsLive}
-          </div>
-          <div className="flex flex-col gap-2">
-            {friends.map((f) => (
-              <div key={f.id} className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-7 h-7 rounded-full overflow-hidden shrink-0">
-                    <UserAvatar
-                      photoUrl={f.avatarUrl}
-                      name={f.name}
-                      avatarIdx={f.avatarIdx}
-                      size={28}
-                      mood={f.status === 'studying' ? 'focus' : 'break'}
-                    />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold truncate">{f.name}</div>
-                    <div className="text-[10px] truncate" style={{ color: 'var(--muted)' }}>
-                      {f.handle || L.onBreak}
-                    </div>
-                  </div>
-                </div>
-                {f.roomId && f.roomName && (
-                  <button
-                    type="button"
-                    onClick={() => onJoinFriendRoom(f.roomId!, f.roomName!)}
-                    className="press h-7 px-2.5 rounded-lg text-[10.5px] font-bold shrink-0 cursor-pointer"
-                    style={{ background: 'var(--soft)', border: '1px solid var(--a1)', color: 'var(--ink)' }}
+      {/* Real Friends & Requests Strip (Always visible in Lounge for signed-in users) */}
+      {(() => {
+        const incomingFriendReqs = friends.filter((f) => f.friendshipStatus === 'pending_incoming');
+        const acceptedFriends = friends.filter((f) => f.friendshipStatus === 'accepted');
+        return (
+          <div className="card-panel mt-4 p-3.5 rounded-2xl">
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <div className="flex items-center gap-2">
+                <span className="text-[11.5px] font-bold" style={{ color: 'var(--a2)' }}>
+                  {L.myFriendsLive}
+                </span>
+                {incomingFriendReqs.length > 0 && (
+                  <span
+                    className="font-mono-ed text-[10px] font-bold px-1.5 py-0.5 rounded-full"
+                    style={{ background: 'var(--a1)', color: 'var(--on-a1)' }}
                   >
-                    {L.joinRoomBtn}
-                  </button>
+                    {incomingFriendReqs.length}
+                  </span>
                 )}
               </div>
-            ))}
+              <button
+                type="button"
+                onClick={onOpenFriends}
+                className="press text-[10.5px] font-bold px-2.5 h-6 rounded-full cursor-pointer"
+                style={{ background: 'var(--soft)', border: '1px solid var(--a1)', color: 'var(--a2)' }}
+              >
+                + {L.addFriend}
+              </button>
+            </div>
+
+            {incomingFriendReqs.length > 0 && (
+              <div className="mb-3 flex flex-col gap-2">
+                <div className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--muted)' }}>
+                  {L.incomingRequests}
+                </div>
+                {incomingFriendReqs.map((f) => (
+                  <div
+                    key={f.id}
+                    className="p-2.5 rounded-xl flex items-center justify-between gap-2"
+                    style={{ background: 'var(--bg)', border: '1px solid var(--a1)' }}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-7 h-7 rounded-full overflow-hidden shrink-0">
+                        <UserAvatar photoUrl={f.avatarUrl} name={f.name} avatarIdx={f.avatarIdx} size={28} mood="focus" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold truncate">{f.name}</div>
+                        {f.handle && (
+                          <div className="text-[10px] truncate" style={{ color: 'var(--muted)' }}>
+                            {f.handle}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => f.friendshipId && onRespondFriendRequest(f.friendshipId, 'accept')}
+                        className="primary-btn h-7 px-2.5 rounded-lg text-[10.5px] font-bold cursor-pointer"
+                      >
+                        {L.acceptFriend}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => f.friendshipId && onRespondFriendRequest(f.friendshipId, 'decline')}
+                        className="press h-7 px-2 rounded-lg text-[10.5px] font-semibold cursor-pointer"
+                        style={{ background: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--muted)' }}
+                      >
+                        {L.declineFriend}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {acceptedFriends.length === 0 ? (
+              <div className="text-[11px] py-1" style={{ color: 'var(--muted)' }}>
+                {L.emptyFriendsSub}
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {acceptedFriends.map((f) => {
+                  const isStudying = f.status === 'studying';
+                  const isOnline = f.status === 'online';
+                  const isBreak = f.status === 'break';
+                  const dotColor = isStudying
+                    ? 'var(--a1)'
+                    : isOnline
+                      ? 'var(--a2)'
+                      : isBreak
+                        ? 'var(--muted)'
+                        : 'var(--line-strong)';
+                  const statusLabel = isStudying
+                    ? f.roomName
+                      ? `${L.friendFocusingNow} · ${f.roomName}`
+                      : L.friendFocusingNow
+                    : isOnline
+                      ? L.friendOnline
+                      : isBreak
+                        ? L.onBreak
+                        : L.friendOffline;
+                  return (
+                    <div
+                      key={f.id}
+                      className="flex items-center justify-between gap-2 p-2 rounded-xl"
+                      style={{
+                        background: isStudying ? 'var(--soft)' : 'var(--bg)',
+                        border: `1px solid ${isStudying ? 'var(--a1)' : 'var(--line)'}`,
+                      }}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="relative w-8 h-8 shrink-0">
+                          <span className="w-8 h-8 rounded-full overflow-hidden block">
+                            <UserAvatar
+                              photoUrl={f.avatarUrl}
+                              name={f.name}
+                              avatarIdx={f.avatarIdx}
+                              size={32}
+                              mood={isStudying ? 'focus' : 'break'}
+                            />
+                          </span>
+                          <span
+                            className="absolute -bottom-0.5 -end-0.5 w-2.5 h-2.5 rounded-full"
+                            style={{
+                              background: dotColor,
+                              border: '2px solid var(--surface)',
+                              boxShadow: isStudying ? '0 0 8px var(--a1)' : 'none',
+                            }}
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold truncate">{f.name}</div>
+                          <div
+                            className="text-[10.5px] truncate font-medium"
+                            style={{ color: isStudying ? 'var(--a2)' : isOnline ? 'var(--ink)' : 'var(--muted)' }}
+                          >
+                            {isStudying ? '🕯️ ' : ''}
+                            {statusLabel}
+                          </div>
+                        </div>
+                      </div>
+                      {f.roomId && f.roomName && (
+                        <button
+                          type="button"
+                          onClick={() => onJoinFriendRoom(f.roomId!, f.roomName!)}
+                          className="press h-7 px-2.5 rounded-lg text-[10.5px] font-bold shrink-0 cursor-pointer"
+                          style={{ background: 'var(--surface)', border: '1px solid var(--a1)', color: 'var(--a2)' }}
+                        >
+                          {L.joinRoomBtn}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

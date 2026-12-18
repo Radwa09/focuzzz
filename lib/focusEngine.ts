@@ -12,6 +12,7 @@ const COMPLETION_NOTIF_ID = 1001;
 const REMINDER_NOTIF_ID = 1002;
 const TEST_NOTIF_ID = 1003;
 const ONGOING_NOTIF_ID = 1004;
+const FRIEND_NOTIF_ID_BASE = 2100;
 const SMALL_ICON_NAME = 'ic_stat_focuzzz';
 
 let channelCreated = false;
@@ -583,6 +584,59 @@ export async function sendTestFocusNotification(lang: 'ar' | 'en'): Promise<bool
 
   await dispatchFocusNotification(title, body, { tag: 'focuzzz-test', urgent: false });
   return true;
+}
+
+export async function dispatchFriendStudyingNotification(opts: {
+  friendId: string;
+  friendName: string;
+  lang: 'ar' | 'en';
+  roomName?: string | null;
+}): Promise<void> {
+  if (typeof window === 'undefined') return;
+  const { friendId, friendName, lang, roomName } = opts;
+  const title = lang === 'ar' ? 'Focuzzz · صديق بدأ المذاكرة' : 'Focuzzz · Friend Started Studying';
+  const body = roomName
+    ? lang === 'ar'
+      ? `${friendName} بدأ المذاكرة في «${roomName}» — انضم إليه!`
+      : `${friendName} started studying in “${roomName}” — join them!`
+    : lang === 'ar'
+      ? `${friendName} بدأ المذاكرة الآن — انضم إليه!`
+      : `${friendName} started studying — join them!`;
+
+  // Derive a stable numeric notification ID per friend so repeated alerts update cleanly
+  let hash = 0;
+  for (let i = 0; i < friendId.length; i++) {
+    hash = (hash * 31 + friendId.charCodeAt(i)) % 900;
+  }
+  const notifId = FRIEND_NOTIF_ID_BASE + Math.abs(hash);
+
+  if (Capacitor.isNativePlatform()) {
+    try {
+      await ensureNotificationChannel();
+      const check = await LocalNotifications.checkPermissions();
+      if (check.display !== 'granted') return;
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id: notifId,
+            channelId: FOCUZZZ_CHANNEL_ID,
+            title,
+            body,
+            isExactNotification: false,
+            foreground: true,
+            autoCancel: true,
+            smallIcon: SMALL_ICON_NAME,
+            iconColor: '#7C3AED',
+          },
+        ],
+      });
+      return;
+    } catch {
+      // Fall through to web notification fallback
+    }
+  }
+
+  await dispatchFocusNotification(title, body, { tag: `focuzzz-friend-${friendId}`, urgent: false });
 }
 
 /**

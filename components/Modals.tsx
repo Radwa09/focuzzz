@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { extractYouTubeId, extractYouTubePlaylistId } from '@/data/courses';
 import { formatDurationHuman } from '@/lib/focusEngine';
+import { FriendSearchResult } from '@/lib/focuzzzBackend';
 import { isValidYouTubeUrl, isValidHttpUrl } from '@/lib/validation';
 import { THEMES, TXT } from '@/data/i18n';
 import {
@@ -36,7 +37,10 @@ export function Modals({
   onStartBreak,
   onPickTheme,
   onPublishCourse,
+  onSearchFriends,
   onAddFriendByHandle,
+  onRespondFriendRequest,
+  onRemoveFriend,
   onCopyFriendCode,
   onJoinRoom,
   onJoinInvite,
@@ -63,7 +67,10 @@ export function Modals({
   onStartBreak: (minutes: 5 | 15) => void;
   onPickTheme: (t: ThemeKey) => void;
   onPublishCourse: (c: CommunityCourse) => void;
-  onAddFriendByHandle: (query: string) => void;
+  onSearchFriends: (query: string) => Promise<FriendSearchResult[]>;
+  onAddFriendByHandle: (query: string, targetUserId?: string) => void;
+  onRespondFriendRequest: (friendshipId: string, action: 'accept' | 'decline') => void;
+  onRemoveFriend: (friendshipId: string) => void;
   onCopyFriendCode: () => void;
   onJoinRoom: (room: StudyRoom) => void;
   onJoinInvite: (rawInvite: string) => void;
@@ -83,7 +90,40 @@ export function Modals({
   const [inviteCode, setInviteCode] = useState('');
   const [newRoomName, setNewRoomName] = useState('');
   const [friendSearch, setFriendSearch] = useState('');
+  const [friendResults, setFriendResults] = useState<FriendSearchResult[]>([]);
+  const [searchingFriends, setSearchingFriends] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!friendsModalOpen) {
+      setFriendResults([]);
+      return;
+    }
+    const q = friendSearch.trim();
+    if (q.length < 2) {
+      setFriendResults([]);
+      setSearchingFriends(false);
+      return;
+    }
+    let cancelled = false;
+    setSearchingFriends(true);
+    const id = setTimeout(() => {
+      onSearchFriends(q)
+        .then((res) => {
+          if (!cancelled) setFriendResults(res);
+        })
+        .catch(() => {
+          if (!cancelled) setFriendResults([]);
+        })
+        .finally(() => {
+          if (!cancelled) setSearchingFriends(false);
+        });
+    }, 280);
+    return () => {
+      cancelled = true;
+      clearTimeout(id);
+    };
+  }, [friendSearch, friendsModalOpen, onSearchFriends]);
 
   const anyOpen =
     !!receipt || themeSheetOpen || uploadCourseOpen || friendsModalOpen || roomsModalOpen || !!openSkill;
@@ -452,6 +492,7 @@ export function Modals({
               if (!friendSearch.trim()) return;
               onAddFriendByHandle(friendSearch.trim());
               setFriendSearch('');
+              setFriendResults([]);
             }}
             className="flex gap-2 mt-3"
           >
@@ -468,7 +509,61 @@ export function Modals({
             </button>
           </form>
 
-          <div className="mt-4">
+          {/* Live Search Matches by Email or Username */}
+          {friendSearch.trim().length >= 2 && (
+            <div className="mt-2.5 flex flex-col gap-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--muted)' }}>
+                {searchingFriends ? (lang === 'ar' ? 'جارٍ البحث…' : 'Searching…') : L.suggestedPeers}
+              </div>
+              {!searchingFriends && friendResults.length === 0 ? (
+                <div className="text-[11px] px-2 py-1" style={{ color: 'var(--muted)' }}>
+                  {L.noResults}
+                </div>
+              ) : (
+                friendResults.map((u) => {
+                  const existing = friends.find((f) => f.userId === u.userId);
+                  return (
+                    <div
+                      key={u.userId}
+                      className="p-2 rounded-xl flex items-center justify-between gap-2"
+                      style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-7 h-7 rounded-full overflow-hidden shrink-0">
+                          <UserAvatar photoUrl={u.avatarUrl} name={u.name} avatarIdx={u.avatarIdx} size={28} mood="focus" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold truncate">{u.name}</div>
+                          <div className="text-[10px] truncate" style={{ color: 'var(--muted)' }}>
+                            {u.email || u.handle}
+                          </div>
+                        </div>
+                      </div>
+                      {existing ? (
+                        <span className="text-[10px] font-semibold px-2 py-1 rounded-lg" style={{ color: 'var(--a2)' }}>
+                          {existing.friendshipStatus === 'accepted' ? '✓' : L.reqSentBtn}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onAddFriendByHandle(u.email || u.handle || u.name, u.userId);
+                            setFriendSearch('');
+                            setFriendResults([]);
+                          }}
+                          className="primary-btn h-7 px-2.5 rounded-lg text-[10.5px] font-bold shrink-0 cursor-pointer"
+                        >
+                          {L.addPeerBtn}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+
+          <div className="mt-4 flex flex-col gap-3">
             {friends.length === 0 ? (
               <div className="p-4 rounded-2xl text-center" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
                 <StandaloneCatMascot mode="sleep" compact />
@@ -478,27 +573,157 @@ export function Modals({
                 </div>
               </div>
             ) : (
-              <div className="flex flex-col gap-2">
-                {friends.map((f) => (
-                  <div
-                    key={f.id}
-                    className="p-2.5 rounded-2xl flex items-center justify-between gap-2"
-                    style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-8 h-8 rounded-full overflow-hidden shrink-0">
-                        <UserAvatar photoUrl={f.avatarUrl} name={f.name} avatarIdx={f.avatarIdx} size={32} mood="focus" />
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold truncate">{f.name}</div>
-                        <div className="text-[10px] truncate" style={{ color: 'var(--muted)' }}>
-                          {f.handle || L.onBreak}
+              (() => {
+                const incoming = friends.filter((f) => f.friendshipStatus === 'pending_incoming');
+                const accepted = friends.filter((f) => f.friendshipStatus === 'accepted');
+                const outgoing = friends.filter((f) => f.friendshipStatus === 'pending_outgoing');
+                return (
+                  <>
+                    {incoming.length > 0 && (
+                      <div className="flex flex-col gap-2">
+                        <div className="text-[10.5px] font-bold" style={{ color: 'var(--a2)' }}>
+                          {L.incomingRequests} ({incoming.length})
                         </div>
+                        {incoming.map((f) => (
+                          <div
+                            key={f.id}
+                            className="p-2.5 rounded-2xl flex items-center justify-between gap-2"
+                            style={{ background: 'var(--bg)', border: '1px solid var(--a1)' }}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-8 h-8 rounded-full overflow-hidden shrink-0">
+                                <UserAvatar photoUrl={f.avatarUrl} name={f.name} avatarIdx={f.avatarIdx} size={32} mood="focus" />
+                              </span>
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold truncate">{f.name}</div>
+                                <div className="text-[10px] truncate" style={{ color: 'var(--muted)' }}>
+                                  {f.email || f.handle}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => f.friendshipId && onRespondFriendRequest(f.friendshipId, 'accept')}
+                                className="primary-btn h-7 px-2.5 rounded-lg text-[10.5px] font-bold cursor-pointer"
+                              >
+                                {L.acceptFriend}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => f.friendshipId && onRespondFriendRequest(f.friendshipId, 'decline')}
+                                className="press h-7 px-2 rounded-lg text-[10.5px] font-semibold cursor-pointer"
+                                style={{ background: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--muted)' }}
+                              >
+                                {L.declineFriend}
+                              </button>
+                            </div>
+                          </div>
+                        ))}
                       </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                    )}
+
+                    {accepted.length > 0 && (
+                      <div className="flex flex-col gap-2">
+                        <div className="text-[10.5px] font-bold" style={{ color: 'var(--a2)' }}>
+                          {L.myFriendsLive} ({accepted.length})
+                        </div>
+                        {accepted.map((f) => {
+                          const isStudying = f.status === 'studying';
+                          const isOnline = f.status === 'online';
+                          const statusText = isStudying
+                            ? L.friendFocusingNow
+                            : isOnline
+                              ? L.friendOnline
+                              : f.status === 'break'
+                                ? L.onBreak
+                                : L.friendOffline;
+                          return (
+                            <div
+                              key={f.id}
+                              className="p-2.5 rounded-2xl flex items-center justify-between gap-2"
+                              style={{
+                                background: isStudying ? 'var(--soft)' : 'var(--bg)',
+                                border: `1px solid ${isStudying ? 'var(--a1)' : 'var(--line)'}`,
+                              }}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="w-8 h-8 rounded-full overflow-hidden shrink-0">
+                                  <UserAvatar
+                                    photoUrl={f.avatarUrl}
+                                    name={f.name}
+                                    avatarIdx={f.avatarIdx}
+                                    size={32}
+                                    mood={isStudying ? 'focus' : 'break'}
+                                  />
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="text-xs font-bold truncate">{f.name}</div>
+                                  <div
+                                    className="text-[10px] truncate"
+                                    style={{ color: isStudying ? 'var(--a2)' : 'var(--muted)' }}
+                                  >
+                                    {isStudying ? '🕯️ ' : ''}
+                                    {statusText}
+                                    {f.roomName ? ` · ${f.roomName}` : ''}
+                                  </div>
+                                </div>
+                              </div>
+                              {f.friendshipId && (
+                                <button
+                                  type="button"
+                                  onClick={() => onRemoveFriend(f.friendshipId!)}
+                                  className="press h-7 px-2 rounded-lg text-[10px] font-semibold shrink-0 cursor-pointer"
+                                  style={{ background: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--muted)' }}
+                                >
+                                  {L.removeFriend}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {outgoing.length > 0 && (
+                      <div className="flex flex-col gap-2">
+                        <div className="text-[10.5px] font-semibold" style={{ color: 'var(--muted)' }}>
+                          {L.pendingSent} ({outgoing.length})
+                        </div>
+                        {outgoing.map((f) => (
+                          <div
+                            key={f.id}
+                            className="p-2.5 rounded-2xl flex items-center justify-between gap-2"
+                            style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-8 h-8 rounded-full overflow-hidden shrink-0">
+                                <UserAvatar photoUrl={f.avatarUrl} name={f.name} avatarIdx={f.avatarIdx} size={32} mood="break" />
+                              </span>
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold truncate">{f.name}</div>
+                                <div className="text-[10px] truncate" style={{ color: 'var(--muted)' }}>
+                                  {L.reqSentBtn}
+                                </div>
+                              </div>
+                            </div>
+                            {f.friendshipId && (
+                              <button
+                                type="button"
+                                onClick={() => onRemoveFriend(f.friendshipId!)}
+                                className="press h-7 px-2 rounded-lg text-[10px] font-semibold shrink-0 cursor-pointer"
+                                style={{ background: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--muted)' }}
+                              >
+                                {L.cancelReq}
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                );
+              })()
             )}
           </div>
         </div>

@@ -189,6 +189,7 @@ export function PulseTab({
     ['studyBuddy', L.t3, L.d3],
     ['autoMuteChat', L.t4, L.d4],
     ['strictFocusLock', L.t5, L.d5],
+    ['muteFriendAlerts', L.t6, L.d6],
   ];
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {

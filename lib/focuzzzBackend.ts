@@ -1512,7 +1512,27 @@ export async function persistRoomMessage(user: User, roomId: string, content: st
   });
 }
 
-/** 6. Real `friendships` joined with `profiles` */
+export interface FriendSearchResult {
+  userId: string;
+  name: string;
+  handle: string;
+  email?: string;
+  avatarUrl?: string | null;
+  avatarIdx: number;
+}
+
+export interface FriendLivePresence {
+  userId: string;
+  name: string;
+  avatarUrl?: string | null;
+  status: 'studying' | 'online' | 'break';
+  roomId?: string | null;
+  roomName?: string | null;
+  taskTitle?: string;
+  startedAt?: number;
+}
+
+/** 6. Real `friendships` joined with `profiles` (accepted + incoming/outgoing requests) */
 export async function loadRealFriends(user: User): Promise<FriendItem[]> {
   const sb = getSupabaseClient();
   if (!sb) return [];
@@ -1521,50 +1541,297 @@ export async function loadRealFriends(user: User): Promise<FriendItem[]> {
       .from('friendships')
       .select('*')
       .or(`user_id.eq.${user.id},friend_id.eq.${user.id}`)
-      .limit(50);
+      .limit(100);
     if (error || !data || data.length === 0) return [];
-    const otherIds = data
-      .map((f: any) => (f.user_id === user.id ? f.friend_id : f.user_id))
-      .filter(Boolean);
+
+    const activeRows = (data as any[]).filter(
+      (f) => f.status !== 'declined' && f.status !== 'rejected'
+    );
+    if (activeRows.length === 0) return [];
+
+    const otherIds = Array.from(
+      new Set(
+        activeRows
+          .map((f: any) => String(f.user_id === user.id ? f.friend_id : f.user_id))
+          .filter((id) => id && id !== user.id)
+      )
+    );
     if (otherIds.length === 0) return [];
+
     const { data: profs } = await sb.from('profiles').select('*').in('id', otherIds);
-    return (profs || []).map((p: any) => ({
-      id: String(p.id),
-      userId: String(p.id),
-      name: p.display_name || p.full_name || p.username || 'Focuzzz Peer',
-      handle: p.username ? `@${p.username}` : '',
-      status: 'offline',
-      sec: 0,
-      avatarUrl: p.avatar_url || p.avatar || null,
-      avatarIdx: typeof p.avatar_idx === 'number' ? p.avatar_idx : 0,
-    }));
+    const profMap = new Map<string, any>();
+    for (const p of (profs || []) as any[]) {
+      profMap.set(String(p.id), p);
+    }
+
+    const nowMs = Date.now();
+    const list: FriendItem[] = [];
+    for (const row of activeRows) {
+      const peerId = String(row.user_id === user.id ? row.friend_id : row.user_id);
+      if (!peerId || peerId === user.id) continue;
+      const p = profMap.get(peerId) || {};
+      const friendshipStatus: FriendItem['friendshipStatus'] =
+        row.status === 'accepted'
+          ? 'accepted'
+          : row.friend_id === user.id
+            ? 'pending_incoming'
+            : 'pending_outgoing';
+      const lastSeenMs = p.last_seen_at ? new Date(p.last_seen_at).getTime() : 0;
+      const recentlyOnline = lastSeenMs > 0 && nowMs - lastSeenMs < 5 * 60_000;
+
+      list.push({
+        id: String(row.id || peerId),
+        friendshipId: row.id ? String(row.id) : undefined,
+        userId: peerId,
+        name: p.display_name || p.full_name || p.username || (p.email ? String(p.email).split('@')[0] : 'Focuzzz Peer'),
+        handle: p.username ? `@${p.username}` : p.email || '',
+        email: p.email || undefined,
+        friendshipStatus,
+        status: recentlyOnline ? 'online' : 'offline',
+        sec: 0,
+        avatarUrl: p.avatar_url || p.avatar || null,
+        avatarIdx: typeof p.avatar_idx === 'number' ? p.avatar_idx : 0,
+        lastSeenAt: p.last_seen_at || undefined,
+      });
+    }
+
+    const order: Record<FriendItem['friendshipStatus'], number> = {
+      pending_incoming: 0,
+      accepted: 1,
+      pending_outgoing: 2,
+    };
+    return list.sort((a, b) => order[a.friendshipStatus] - order[b.friendshipStatus]);
   } catch {
     return [];
   }
 }
 
-export async function addFriendByHandle(user: User, query: string): Promise<{ ok: boolean; error?: string }> {
+export async function searchProfilesForFriend(user: User, query: string): Promise<FriendSearchResult[]> {
+  const sb = getSupabaseClient();
+  if (!sb) return [];
+  const clean = query.replace(/^@/, '').replace(/[,()]/g, '').trim();
+  if (clean.length < 2) return [];
+  const like = `%${clean}%`;
+
+  const mapRows = (rows: any[]): FriendSearchResult[] =>
+    rows
+      .filter((p) => String(p.id) !== user.id)
+      .map((p) => ({
+        userId: String(p.id),
+        name: p.display_name || p.full_name || p.username || (p.email ? String(p.email).split('@')[0] : 'Focuzzz Peer'),
+        handle: p.username ? `@${p.username}` : p.email || '',
+        email: p.email || undefined,
+        avatarUrl: p.avatar_url || p.avatar || null,
+        avatarIdx: typeof p.avatar_idx === 'number' ? p.avatar_idx : 0,
+      }));
+
+  try {
+    const res = await sb
+      .from('profiles')
+      .select('*')
+      .or(`email.ilike.${like},username.ilike.${like},display_name.ilike.${like}`)
+      .limit(8);
+    if (!res.error && res.data) return mapRows(res.data);
+
+    // Fallback if `username` column doesn't exist on `profiles`
+    const fallback = await sb
+      .from('profiles')
+      .select('*')
+      .or(`email.ilike.${like},display_name.ilike.${like}`)
+      .limit(8);
+    if (!fallback.error && fallback.data) return mapRows(fallback.data);
+    return [];
+  } catch {
+    return [];
+  }
+}
+
+export async function addFriendByHandle(
+  user: User,
+  query: string,
+  opts?: { targetUserId?: string }
+): Promise<{ ok: boolean; autoAccepted?: boolean; error?: string }> {
   const sb = getSupabaseClient();
   if (!sb) return { ok: false, error: 'Supabase not configured' };
-  const clean = query.replace(/^@/, '').trim();
-  if (!clean) return { ok: false };
+
   try {
-    const { data: found, error: findErr } = await sb
-      .from('profiles')
-      .select('id')
-      .or(`username.ilike.${clean},display_name.ilike.${clean}`)
+    let targetId = opts?.targetUserId?.trim() || '';
+    if (!targetId) {
+      const clean = query.replace(/^@/, '').replace(/[,()]/g, '').trim();
+      if (!clean) return { ok: false, error: 'Enter an email or username' };
+
+      let foundRes = await sb
+        .from('profiles')
+        .select('id')
+        .or(`email.ilike.${clean},username.ilike.${clean},display_name.ilike.${clean}`)
+        .limit(1)
+        .maybeSingle();
+
+      if (foundRes.error && (foundRes.error.code === '42703' || foundRes.error.message?.includes('username'))) {
+        foundRes = await sb
+          .from('profiles')
+          .select('id')
+          .or(`email.ilike.${clean},display_name.ilike.${clean}`)
+          .limit(1)
+          .maybeSingle();
+      }
+
+      if (foundRes.error) return { ok: false, error: foundRes.error.message };
+      if (!foundRes.data?.id) return { ok: false, error: 'User not found in Focuzzz' };
+      targetId = String(foundRes.data.id);
+    }
+
+    if (targetId === user.id) {
+      return { ok: false, error: 'You cannot add yourself as a friend' };
+    }
+
+    // Check for existing friendship in either direction
+    const { data: existing } = await sb
+      .from('friendships')
+      .select('id, user_id, friend_id, status')
+      .or(
+        `and(user_id.eq.${user.id},friend_id.eq.${targetId}),and(user_id.eq.${targetId},friend_id.eq.${user.id})`
+      )
       .limit(1)
       .maybeSingle();
-    if (findErr) return { ok: false, error: findErr.message };
-    if (!found?.id) return { ok: false, error: 'User not found in Focuzzz' };
+
+    if (existing) {
+      if (existing.status === 'accepted') {
+        return { ok: false, error: 'Already friends!' };
+      }
+      if (existing.friend_id === user.id && existing.status === 'pending') {
+        // They already sent us a request — accept it immediately
+        const { error: updErr } = await sb
+          .from('friendships')
+          .update({ status: 'accepted' })
+          .eq('id', existing.id);
+        if (updErr) return { ok: false, error: updErr.message };
+        return { ok: true, autoAccepted: true };
+      }
+      return { ok: false, error: 'Friend request already sent' };
+    }
+
     const { error: insErr } = await sb
       .from('friendships')
-      .insert({ user_id: user.id, friend_id: found.id, status: 'pending' });
+      .insert({ user_id: user.id, friend_id: targetId, status: 'pending' });
     if (insErr) return { ok: false, error: insErr.message };
     return { ok: true };
   } catch (err: any) {
     return { ok: false, error: err?.message || 'Could not send request' };
   }
+}
+
+export async function respondToFriendRequest(
+  user: User,
+  friendshipId: string,
+  action: 'accept' | 'decline'
+): Promise<{ ok: boolean; error?: string }> {
+  const sb = getSupabaseClient();
+  if (!sb || !friendshipId) return { ok: false, error: 'Invalid request' };
+  try {
+    if (action === 'accept') {
+      const { error } = await sb
+        .from('friendships')
+        .update({ status: 'accepted' })
+        .eq('id', friendshipId)
+        .eq('friend_id', user.id);
+      if (error) return { ok: false, error: error.message };
+      return { ok: true };
+    }
+    const { error } = await sb
+      .from('friendships')
+      .delete()
+      .eq('id', friendshipId)
+      .or(`user_id.eq.${user.id},friend_id.eq.${user.id}`);
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Action failed' };
+  }
+}
+
+export async function removeFriend(
+  user: User,
+  friendshipId: string
+): Promise<{ ok: boolean; error?: string }> {
+  return respondToFriendRequest(user, friendshipId, 'decline');
+}
+
+export function subscribeFriendshipsChanges(
+  userId: string,
+  onChange: () => void
+): () => void {
+  const sb = getSupabaseClient();
+  if (!sb || !userId) return () => {};
+  const ch = sb
+    .channel(`focuzzz-friendships-${userId}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'friendships', filter: `user_id=eq.${userId}` },
+      () => onChange()
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'friendships', filter: `friend_id=eq.${userId}` },
+      () => onChange()
+    )
+    .subscribe();
+
+  return () => {
+    sb.removeChannel(ch);
+  };
+}
+
+export function subscribeGlobalFriendsPresence(
+  userId: string,
+  initialPayload: FriendLivePresence,
+  onSync: (presenceMap: Record<string, FriendLivePresence>) => void
+): { updatePresence: (next: FriendLivePresence) => void; unsubscribe: () => void } {
+  const sb = getSupabaseClient();
+  if (!sb || !userId) {
+    return { updatePresence: () => {}, unsubscribe: () => {} };
+  }
+
+  let latestPayload = initialPayload;
+  const ch: RealtimeChannel = sb.channel('focuzzz-friends-live', {
+    config: { presence: { key: userId } },
+  });
+
+  const emitMap = () => {
+    const state = ch.presenceState<FriendLivePresence>();
+    const map: Record<string, FriendLivePresence> = {};
+    for (const [key, list] of Object.entries(state)) {
+      if (!list || list.length === 0) continue;
+      // Prefer an active 'studying' entry if user has multiple tabs/devices open
+      const studying = list.find((p) => p.status === 'studying');
+      const entry = studying || list[0];
+      map[entry.userId || key] = entry;
+    }
+    onSync(map);
+  };
+
+  ch.on('presence', { event: 'sync' }, emitMap)
+    .on('presence', { event: 'join' }, emitMap)
+    .on('presence', { event: 'leave' }, emitMap)
+    .subscribe(async (status) => {
+      if (status === 'SUBSCRIBED') {
+        try {
+          await ch.track(latestPayload);
+        } catch {
+          // ignore
+        }
+      }
+    });
+
+  return {
+    updatePresence: (next: FriendLivePresence) => {
+      latestPayload = next;
+      ch.track(next).catch(() => {});
+    },
+    unsubscribe: () => {
+      sb.removeChannel(ch);
+    },
+  };
 }
 
 /** 7. Real Uploaded / Community Courses + Bi-Directional Supabase `courses` & `course_progress` Sync */

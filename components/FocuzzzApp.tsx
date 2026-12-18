@@ -9,6 +9,7 @@ import { TXT } from '@/data/i18n';
 import {
   DEFAULT_DAILY_GOAL_MINUTES,
   FocusSessionRecord,
+  FriendLivePresence,
   RoomPresencePayload,
   addFriendByHandle,
   computeFocusStats,
@@ -37,13 +38,18 @@ import {
   presenceToRoomMembers,
   publishSyncedCourse,
   recordStudySession,
+  removeFriend,
   resolveInviteRoom,
+  respondToFriendRequest,
   respondToJoinRequest,
   saveCommunityCourses,
   saveTaskItem,
+  searchProfilesForFriend,
   sendActiveHeartbeat,
   sendRoomJoinRequest,
   signOutUser,
+  subscribeFriendshipsChanges,
+  subscribeGlobalFriendsPresence,
   subscribeRoomJoinRequests,
   subscribeRoomMembersChanges,
   subscribeToStudyRoom,
@@ -64,6 +70,7 @@ import {
   clearPersistedTimer,
   computeTimerSnapshot,
   dispatchFocusNotification,
+  dispatchFriendStudyingNotification,
   ensureNotificationChannel,
   formatDurationHuman,
   loadPersistedTimer,
@@ -200,12 +207,14 @@ export function FocuzzzApp() {
   const [livePeers, setLivePeers] = useState<RoomPresencePayload[]>([]);
   const [chatMsgs, setChatMsgs] = useState<ChatMessage[]>([]);
   const [friends, setFriends] = useState<FriendItem[]>([]);
+  const [friendPresenceMap, setFriendPresenceMap] = useState<Record<string, FriendLivePresence>>({});
   const [privacy, setPrivacy] = useState<PrivacySettings>({
     broadcastLive: true,
     hideRank: false,
     studyBuddy: false,
     autoMuteChat: true,
     strictFocusLock: false,
+    muteFriendAlerts: false,
   });
 
   // Modals & Toasts
@@ -219,17 +228,26 @@ export function FocuzzzApp() {
   const [toast, setToast] = useState<string | null>(null);
 
   const realtimeRef = useRef<ReturnType<typeof subscribeToStudyRoom> | null>(null);
+  const friendsPresenceRef = useRef<ReturnType<typeof subscribeGlobalFriendsPresence> | null>(null);
+  const friendPresenceInitRef = useRef(false);
+  const prevFriendStudyingRef = useRef<Record<string, number>>({});
+  const friendsRef = useRef<FriendItem[]>(friends);
   const loggedLoginRef = useRef<string | null>(null);
   const loggedRoomJoinRef = useRef<string | null>(null);
   const runRef = useRef(run);
   const tasksRef = useRef(tasks);
+  const langRef = useRef<LangKey>(lang);
   const isBackgroundedRef = useRef(false);
   const autoMuteRef = useRef(privacy.autoMuteChat);
   const strictFocusLockRef = useRef(privacy.strictFocusLock);
+  const muteFriendAlertsRef = useRef(privacy.muteFriendAlerts);
   runRef.current = run;
   tasksRef.current = tasks;
+  langRef.current = lang;
+  friendsRef.current = friends;
   autoMuteRef.current = privacy.autoMuteChat;
   strictFocusLockRef.current = privacy.strictFocusLock;
+  muteFriendAlertsRef.current = privacy.muteFriendAlerts;
 
   // Android app blocking follows the timer: on only during a running focus
   // session with Strict Focus Lock enabled (never during breaks).
@@ -565,6 +583,103 @@ export function FocuzzzApp() {
       },
     });
 
+    const unsubFriendsDb = subscribeFriendshipsChanges(u.id, () => {
+      loadRealFriends(u).then((nextFriends) => {
+        setFriends((prev) => {
+          const prevIncomingIds = new Set(
+            prev.filter((f) => f.friendshipStatus === 'pending_incoming').map((f) => f.id)
+          );
+          const brandNew = nextFriends.find(
+            (f) => f.friendshipStatus === 'pending_incoming' && !prevIncomingIds.has(f.id)
+          );
+          if (brandNew) {
+            const curLang = langRef.current;
+            showBanner({
+              type: 'friend',
+              text:
+                curLang === 'ar'
+                  ? `👋 ${brandNew.name} أرسل لك طلب صداقة`
+                  : `👋 ${brandNew.name} sent you a friend request`,
+            });
+          }
+          return nextFriends;
+        });
+      });
+    });
+
+    friendPresenceInitRef.current = false;
+    prevFriendStudyingRef.current = {};
+    const initialFriendStatus: FriendLivePresence['status'] =
+      runRef.current && sessionType === 'focus' && privacy.broadcastLive
+        ? 'studying'
+        : runRef.current && sessionType === 'break'
+          ? 'break'
+          : 'online';
+
+    const friendsPresence = subscribeGlobalFriendsPresence(
+      u.id,
+      {
+        userId: u.id,
+        name: userName || u.email?.split('@')[0] || 'Student',
+        avatarUrl: photoUrl,
+        status: initialFriendStatus,
+        roomId: activeRoom?.id || null,
+        roomName: activeRoom?.name || null,
+        startedAt: initialFriendStatus === 'studying' ? Date.now() : undefined,
+      },
+      (map) => {
+        setFriendPresenceMap(map);
+        const acceptedFriends = friendsRef.current.filter((f) => f.friendshipStatus === 'accepted');
+
+        if (!friendPresenceInitRef.current) {
+          friendPresenceInitRef.current = true;
+          const seed: Record<string, number> = {};
+          for (const f of acceptedFriends) {
+            const live = map[f.userId];
+            if (live?.status === 'studying') {
+              seed[f.userId] = live.startedAt || Date.now();
+            }
+          }
+          prevFriendStudyingRef.current = seed;
+          return;
+        }
+
+        const prevMap = prevFriendStudyingRef.current;
+        const nextMap: Record<string, number> = {};
+        for (const f of acceptedFriends) {
+          const live = map[f.userId];
+          if (live?.status === 'studying') {
+            const stamp = live.startedAt || 1;
+            nextMap[f.userId] = stamp;
+            const prevStamp = prevMap[f.userId];
+            if (!prevStamp || (live.startedAt && live.startedAt > prevStamp)) {
+              if (!muteFriendAlertsRef.current) {
+                const curLang = langRef.current;
+                const copy = TXT[curLang];
+                const bannerText = live.roomName
+                  ? copy.friendStartedInRoom.replace('{n}', f.name).replace('{r}', live.roomName)
+                  : copy.friendStartedStudying.replace('{n}', f.name);
+                showBanner({
+                  type: 'friend',
+                  text: bannerText,
+                  roomId: live.roomId || undefined,
+                  roomName: live.roomName || undefined,
+                });
+                dispatchFriendStudyingNotification({
+                  friendId: f.userId,
+                  friendName: f.name,
+                  lang: curLang,
+                  roomName: live.roomName || undefined,
+                });
+              }
+            }
+          }
+        }
+        prevFriendStudyingRef.current = nextMap;
+      }
+    );
+    friendsPresenceRef.current = friendsPresence;
+
     // Battery-friendly background sync: pause polling completely while hidden; sync once on visibilitychange
     let pollId: ReturnType<typeof setInterval> | null = null;
     const startPoll = () => {
@@ -597,6 +712,9 @@ export function FocuzzzApp() {
     return () => {
       unsub();
       unsubReqs();
+      unsubFriendsDb();
+      friendsPresence.unsubscribe();
+      friendsPresenceRef.current = null;
       stopPoll();
       document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('focus', onWinFocus);
@@ -688,6 +806,65 @@ export function FocuzzzApp() {
       taskTitle: activeTaskId ? tasks.find((t) => t.id === activeTaskId)?.title || '' : '',
     });
   }, [run, privacy.broadcastLive, privacy.hideRank, activeTaskId, photoUrl, avatarIdx]);
+
+  // Keep global Friends Live Presence in sync with focus state & active room
+  const focusStartedStampRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!supaUser || !friendsPresenceRef.current) return;
+    const isFocusing = run && sessionType === 'focus' && privacy.broadcastLive;
+    if (isFocusing) {
+      if (!focusStartedStampRef.current) focusStartedStampRef.current = Date.now();
+    } else {
+      focusStartedStampRef.current = undefined;
+    }
+    const status: FriendLivePresence['status'] = isFocusing
+      ? 'studying'
+      : run && sessionType === 'break'
+        ? 'break'
+        : 'online';
+    friendsPresenceRef.current.updatePresence({
+      userId: supaUser.id,
+      name: userName || supaUser.email?.split('@')[0] || 'Student',
+      avatarUrl: photoUrl,
+      status,
+      roomId: activeRoom?.id || null,
+      roomName: activeRoom?.name || null,
+      taskTitle: activeTaskId ? tasks.find((t) => t.id === activeTaskId)?.title || '' : activeSkill || '',
+      startedAt: focusStartedStampRef.current,
+    });
+  }, [supaUser, run, sessionType, privacy.broadcastLive, activeRoom, activeTaskId, activeSkill, userName, photoUrl]);
+
+  const liveFriends = useMemo<FriendItem[]>(() => {
+    const merged = friends.map((f) => {
+      if (f.friendshipStatus !== 'accepted') return f;
+      const live = friendPresenceMap[f.userId];
+      if (!live) return f;
+      return {
+        ...f,
+        status: live.status,
+        roomId: live.roomId || f.roomId,
+        roomName: live.roomName || f.roomName,
+        taskTitle: live.taskTitle || f.taskTitle,
+      };
+    });
+    const statusWeight: Record<FriendItem['status'], number> = {
+      studying: 0,
+      online: 1,
+      break: 2,
+      offline: 3,
+    };
+    const fsWeight: Record<FriendItem['friendshipStatus'], number> = {
+      pending_incoming: 0,
+      accepted: 1,
+      pending_outgoing: 2,
+    };
+    return [...merged].sort((a, b) => {
+      if (fsWeight[a.friendshipStatus] !== fsWeight[b.friendshipStatus]) {
+        return fsWeight[a.friendshipStatus] - fsWeight[b.friendshipStatus];
+      }
+      return statusWeight[a.status] - statusWeight[b.status];
+    });
+  }, [friends, friendPresenceMap]);
 
   // 5. Hydrate persisted timestamp timer on mount (survives reloads & device sleep)
   useEffect(() => {
@@ -1323,6 +1500,26 @@ export function FocuzzzApp() {
               style={{ borderColor: 'var(--a1)', boxShadow: '0 14px 40px rgba(0,0,0,0.55), 0 0 24px var(--halo)' }}
             >
               <div className="text-xs font-semibold leading-snug flex-1">{topBanner.text}</div>
+              {topBanner.type === 'friend' && topBanner.roomId && topBanner.roomName && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = rooms.find((r) => r.id === topBanner.roomId) || {
+                      id: topBanner.roomId!,
+                      name: topBanner.roomName!,
+                      memberCount: 1,
+                      maxMembers: 50,
+                    };
+                    setActiveRoom(target);
+                    setTab('lounge');
+                    setTopBanner(null);
+                    showToast(L.joinOk.replace('{r}', target.name));
+                  }}
+                  className="primary-btn h-7 px-2.5 rounded-lg text-[10.5px] font-bold shrink-0 cursor-pointer"
+                >
+                  {L.joinRoomBtn}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setTopBanner(null)}
@@ -1516,7 +1713,7 @@ export function FocuzzzApp() {
                   outgoingRequests={outgoingRequests}
                   members={roomMembers}
                   chatMsgs={chatMsgs}
-                  friends={friends}
+                  friends={liveFriends}
                   privacy={privacy}
                   hideAllRanks={hideAllRanks}
                   loungeSeg={loungeSeg}
@@ -1584,8 +1781,19 @@ export function FocuzzzApp() {
                     if (supaUser && activeRoom) persistRoomMessage(supaUser, activeRoom.id, text);
                   }}
                   onJoinFriendRoom={(roomId, roomName) => {
-                    setActiveRoom({ id: roomId, name: roomName, memberCount: 1, maxMembers: 50 });
+                    const existing = rooms.find((r) => r.id === roomId);
+                    setActiveRoom(existing || { id: roomId, name: roomName, memberCount: 1, maxMembers: 50 });
                     showToast(L.joinOk.replace('{r}', roomName));
+                  }}
+                  onRespondFriendRequest={async (friendshipId, action) => {
+                    if (!supaUser) return;
+                    const res = await respondToFriendRequest(supaUser, friendshipId, action);
+                    if (res.ok) {
+                      showToast(action === 'accept' ? L.friendAcceptedToast : L.friendDeclinedToast);
+                      loadRealFriends(supaUser).then(setFriends);
+                    } else {
+                      showToast(res.error || L.noResults);
+                    }
                   }}
                 />
               )}
@@ -1815,7 +2023,7 @@ export function FocuzzzApp() {
           friendsModalOpen={friendsModalOpen}
           roomsModalOpen={roomsModalOpen}
           openSkill={openSkill}
-          friends={friends}
+          friends={liveFriends}
           rooms={rooms}
           userName={userName}
           userPhotoUrl={photoUrl}
@@ -1855,11 +2063,41 @@ export function FocuzzzApp() {
             setUploadCourseOpen(false);
             showToast(L.courseAdded);
           }}
-          onAddFriendByHandle={async (query) => {
+          onSearchFriends={async (query) => {
+            if (!supaUser) return [];
+            return searchProfilesForFriend(supaUser, query);
+          }}
+          onAddFriendByHandle={async (query, targetUserId) => {
             if (!supaUser) return;
-            const res = await addFriendByHandle(supaUser, query);
-            showToast(res.ok ? L.friendCodeAdded : res.error || L.noResults);
+            const res = await addFriendByHandle(supaUser, query, { targetUserId });
+            showToast(
+              res.ok
+                ? res.autoAccepted
+                  ? L.friendAcceptedToast
+                  : L.friendCodeAdded
+                : res.error || L.noResults
+            );
             if (res.ok) loadRealFriends(supaUser).then(setFriends);
+          }}
+          onRespondFriendRequest={async (friendshipId, action) => {
+            if (!supaUser) return;
+            const res = await respondToFriendRequest(supaUser, friendshipId, action);
+            if (res.ok) {
+              showToast(action === 'accept' ? L.friendAcceptedToast : L.friendDeclinedToast);
+              loadRealFriends(supaUser).then(setFriends);
+            } else {
+              showToast(res.error || L.noResults);
+            }
+          }}
+          onRemoveFriend={async (friendshipId) => {
+            if (!supaUser) return;
+            const res = await removeFriend(supaUser, friendshipId);
+            if (res.ok) {
+              showToast(L.friendRemovedToast);
+              loadRealFriends(supaUser).then(setFriends);
+            } else {
+              showToast(res.error || L.noResults);
+            }
           }}
           onCopyFriendCode={() => {
             navigator.clipboard?.writeText(myFriendCode).catch(() => { });
