@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { MOODS, TAGS, THEMES, TXT } from '@/data/i18n';
 import { formatTimerClock, getTimeGreeting, parseSmartDuration } from '@/lib/focusEngine';
 import { LangKey, MoodKey, RoomMember, TaskItem, ThemeKey, TimerMode } from '@/types/focuzzz';
@@ -59,6 +59,7 @@ export function FocusTab({
   onSignInNow,
   onSwitchTask,
   onWatchLesson,
+  onVideoPlay,
   onCloseMiniPlayer,
   onSelectMode,
   onToggleRun,
@@ -101,6 +102,7 @@ export function FocusTab({
   onSignInNow: () => void;
   onSwitchTask: () => void;
   onWatchLesson: (lesson: MiniPlayerLesson) => void;
+  onVideoPlay: (lesson: MiniPlayerLesson) => void;
   onCloseMiniPlayer: () => void;
   onSelectMode: (m: TimerMode) => void;
   onToggleRun: () => void;
@@ -114,7 +116,14 @@ export function FocusTab({
   const L = TXT[lang];
   const [customOpen, setCustomOpen] = useState(false);
   const [customInput, setCustomInput] = useState('');
+  const [videoFirstMode, setVideoFirstMode] = useState(true);
   const parsedCustom = useMemo(() => parseSmartDuration(customInput), [customInput]);
+
+  useEffect(() => {
+    if (miniPlayer?.videoId) {
+      setVideoFirstMode(true);
+    }
+  }, [miniPlayer?.videoId]);
 
   const isCafe = theme === 'cafe';
   const isLavender = theme === 'lavender';
@@ -137,8 +146,9 @@ export function FocusTab({
     setCustomInput('');
   };
 
-  const hasActiveFocus = !!(activeTask || activeSkill);
-  const activeTitle = activeTask ? activeTask.title : activeSkill || '';
+  const hasActiveFocus = !!(activeTask || activeSkill || miniPlayer);
+  const activeTitle = activeTask ? activeTask.title : activeSkill || miniPlayer?.title || '';
+  const isVideoFirst = Boolean(miniPlayer && videoFirstMode);
   const activeTag = activeTask ? TAGS.find((g) => g.k === activeTask.tag) || TAGS[0] : null;
   const isBreak = sessionType === 'break';
   const statusText = run ? (isBreak ? L.onBreakStatus : L.running) : stopped ? L.stopped : L.ready;
@@ -339,92 +349,111 @@ export function FocusTab({
         </span>
       </div>
 
-      {/* Active Task Banner OR Select Task Pill */}
-      {hasActiveFocus ? (
-        <div
-          id="active-task-banner"
-          className="card-panel anim-up mt-3.5 px-3.5 py-2.5 rounded-2xl"
-          style={{ borderColor: 'var(--a1)', boxShadow: '0 0 24px var(--halo)' }}
-        >
-          <div className="flex items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span
-                className="w-2.5 h-2.5 rounded-full shrink-0"
-                style={{ background: 'var(--a1)', animation: run ? 'dotBlink 1.5s infinite' : 'none' }}
-              />
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 font-mono-ed text-[10px] uppercase" style={{ color: 'var(--a2)' }}>
-                  <span>{isBreak ? (lang === 'ar' ? 'استراحة' : 'Break') : L.activeTaskLbl}</span>
-                  {activeTag && (
-                    <>
-                      <span>·</span>
-                      <span style={{ color: activeTag.col }}>{activeTag[lang]}</span>
-                    </>
-                  )}
-                </div>
-                <div className="text-[14px] font-semibold truncate mt-0.5">{activeTitle}</div>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={onSwitchTask}
-              className="press h-7 px-2.5 rounded-lg text-[11px] font-semibold shrink-0 cursor-pointer"
-              style={{ background: 'var(--surface-2)', border: '1px solid var(--line)', color: 'var(--muted)' }}
-            >
-              {L.backToList}
-            </button>
-          </div>
-          {activeLesson && (
-            <div className="mt-2.5 pt-2 flex items-center justify-between gap-2" style={{ borderTop: '1px solid var(--line)' }}>
-              <div className="flex items-center gap-2 min-w-0">
+      {/* Active Task Banner OR Select Task Pill (Hidden in Video-First Mode to keep video prominent) */}
+      {!isVideoFirst &&
+        (hasActiveFocus ? (
+          <div
+            id="active-task-banner"
+            className="card-panel anim-up mt-3.5 px-3.5 py-2.5 rounded-2xl"
+            style={{ borderColor: 'var(--a1)', boxShadow: '0 0 24px var(--halo)' }}
+          >
+            <div className="flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <span
-                  className="w-5 h-5 rounded-md grid place-items-center text-[9px] shrink-0"
-                  style={{ background: 'rgba(244,63,94,0.20)', color: '#FDA4AF' }}
-                >
-                  ▶
-                </span>
-                <span className="text-[11.5px] font-medium truncate" style={{ color: 'var(--muted)' }}>
-                  {activeLesson.title}
-                </span>
+                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                  style={{ background: 'var(--a1)', animation: run ? 'dotBlink 1.5s infinite' : 'none' }}
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 font-mono-ed text-[10px] uppercase" style={{ color: 'var(--a2)' }}>
+                    <span>{isBreak ? (lang === 'ar' ? 'استراحة' : 'Break') : L.activeTaskLbl}</span>
+                    {activeTag && (
+                      <>
+                        <span>·</span>
+                        <span style={{ color: activeTag.col }}>{activeTag[lang]}</span>
+                      </>
+                    )}
+                  </div>
+                  <div className="text-[14px] font-semibold truncate mt-0.5">{activeTitle}</div>
+                </div>
               </div>
               <button
                 type="button"
-                id="watch-active-btn"
-                onClick={() => onWatchLesson(activeLesson)}
-                className="press h-7 px-2.5 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer"
-                style={{ background: 'var(--soft)', border: '1px solid var(--a1)', color: 'var(--ink)' }}
+                onClick={onSwitchTask}
+                className="press h-7 px-2.5 rounded-lg text-[11px] font-semibold shrink-0 cursor-pointer"
+                style={{ background: 'var(--surface-2)', border: '1px solid var(--line)', color: 'var(--muted)' }}
               >
-                {L.watchLesson}
+                {L.backToList}
               </button>
             </div>
-          )}
-        </div>
-      ) : (
-        <div className="fo-dim mt-3.5 flex justify-center">
-          <button
-            type="button"
-            onClick={onGoTasks}
-            className="card-panel press inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-medium max-w-full cursor-pointer"
-            style={{ color: 'var(--muted)', borderStyle: 'dashed' }}
-          >
-            <span className="w-2 h-2 rounded-full shrink-0" style={{ background: 'var(--a2)' }} />
-            <span className="truncate">{L.pickTaskPill}</span>
-          </button>
-        </div>
-      )}
+            {activeLesson && (
+              <div className="mt-2.5 pt-2 flex items-center justify-between gap-2" style={{ borderTop: '1px solid var(--line)' }}>
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-5 h-5 rounded-md grid place-items-center text-[9px] shrink-0"
+                    style={{ background: 'rgba(244,63,94,0.20)', color: '#FDA4AF' }}
+                  >
+                    ▶
+                  </span>
+                  <span className="text-[11.5px] font-medium truncate" style={{ color: 'var(--muted)' }}>
+                    {activeLesson.title}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  id="watch-active-btn"
+                  onClick={() => onWatchLesson(activeLesson)}
+                  className="press h-7 px-2.5 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer"
+                  style={{ background: 'var(--soft)', border: '1px solid var(--a1)', color: 'var(--ink)' }}
+                >
+                  {L.watchLesson}
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="fo-dim mt-3.5 flex justify-center">
+            <button
+              type="button"
+              onClick={onGoTasks}
+              className="card-panel press inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-medium max-w-full cursor-pointer"
+              style={{ color: 'var(--muted)', borderStyle: 'dashed' }}
+            >
+              <span className="w-2 h-2 rounded-full shrink-0" style={{ background: 'var(--a2)' }} />
+              <span className="truncate">{L.pickTaskPill}</span>
+            </button>
+          </div>
+        ))}
 
-      {/* Collapsible In-App YouTube Mini-Player (right above the count-up timer) */}
+      {/* Collapsible / Prominent In-App YouTube Mini-Player (Auto-starts timer on play) */}
       {miniPlayer && (
         <YouTubeMiniPlayer
           lesson={miniPlayer}
+          prominent={isVideoFirst}
+          timerRunning={run}
           labels={{
             miniPlayerTitle: L.miniPlayerTitle,
             collapsePlayer: L.collapsePlayer,
             expandPlayer: L.expandPlayer,
             openYt: L.openYt,
           }}
+          onVideoPlay={onVideoPlay}
           onClose={onCloseMiniPlayer}
         />
+      )}
+
+      {/* Mode Switch Pill when a lesson video is active (Video-First <-> Full Clock Dial) */}
+      {miniPlayer && !isVideoFirst && (
+        <div className="mt-2.5 flex justify-center">
+          <button
+            type="button"
+            onClick={() => setVideoFirstMode(true)}
+            className="card-panel press h-7 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            style={{ color: 'var(--a2)', borderColor: 'var(--a1)' }}
+          >
+            <span>🎬</span>
+            <span>{lang === 'ar' ? 'وضع الفيديو والتركيز' : 'Video-First Focus'}</span>
+          </button>
+        </div>
       )}
 
       {/* Mode / Preset Strip + Smart Custom Time Input */}
@@ -510,8 +539,77 @@ export function FocusTab({
         </form>
       )}
 
-      {/* GIANT TIMER CENTERPIECE */}
-      {isCafe ? (
+      {/* GIANT TIMER CENTERPIECE OR COMPACT VIDEO-FIRST LIVE TIMER BAR */}
+      {isVideoFirst ? (
+        <section
+          id="video-first-timer-bar"
+          className="card-panel anim-up mt-3 p-4 rounded-[24px]"
+          style={{
+            borderColor: run ? 'var(--a1)' : 'var(--line-strong)',
+            boxShadow: run ? '0 0 28px var(--halo)' : undefined,
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{ background: run ? 'var(--a1)' : 'var(--muted)', animation: run ? 'dotBlink 1.5s infinite' : 'none' }}
+              />
+              <div className="min-w-0">
+                <div className="text-[12.5px] font-bold truncate" style={{ color: 'var(--ink)' }}>
+                  {activeTitle || miniPlayer?.title}
+                </div>
+                <div
+                  className="font-mono-ed text-[10px] uppercase font-semibold"
+                  style={{ color: run ? 'var(--a2)' : 'var(--muted)' }}
+                >
+                  {statusText} · {isCountUp ? L.countUp : `${mode}m`}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setVideoFirstMode(false)}
+              className="press h-7 px-2.5 rounded-full text-[10.5px] font-semibold shrink-0 cursor-pointer"
+              style={{ background: 'var(--surface-2)', border: '1px solid var(--line)', color: 'var(--muted)' }}
+            >
+              ⏱ {lang === 'ar' ? 'الساعة' : 'Clock Dial'}
+            </button>
+          </div>
+
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <div
+              id="timer-clock"
+              dir="ltr"
+              role="timer"
+              className="font-sans tabular-nums font-bold text-[42px] leading-none tracking-tight"
+              style={{ color: 'var(--ink)' }}
+            >
+              {fmtMMSS(clockSec)}
+            </div>
+            <div className="text-[11px] text-end" style={{ color: 'var(--muted)' }}>
+              {run
+                ? lang === 'ar'
+                  ? 'المؤقت يعمل مع الدرس ✦'
+                  : 'Timer synced with lesson ✦'
+                : lang === 'ar'
+                  ? 'شغّل الفيديو لبدء التركيز تلقائيًا'
+                  : 'Play video to auto-start timer'}
+            </div>
+          </div>
+
+          {!isCountUp && (
+            <div className="mt-2.5 w-full h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--bg)' }}>
+              <div
+                className="h-full rounded-full transition-all duration-700"
+                style={{ width: `${Math.round(prog * 100)}%`, background: 'linear-gradient(90deg, var(--a1), var(--a2))' }}
+              />
+            </div>
+          )}
+
+          {renderControls()}
+        </section>
+      ) : isCafe ? (
         <section className="card-panel anim-up mt-3 rounded-[28px] overflow-hidden" style={{ borderColor: 'var(--line-strong)' }}>
           <div className="w-full h-[146px]">
             <CafeWindowScene mood={mood} running={run} />

@@ -168,11 +168,11 @@ body {
 
 /* Full 4-side Safe-Area utilities for Android gesture bars, notches, and Dynamic Island */
 .pt-safe {
-  padding-top: max(env(safe-area-inset-top, 0px), 12px);
+  padding-top: max(env(safe-area-inset-top, 0px), 16px);
 }
 .capacitor-native .pt-safe {
   /* Native MainActivity.java applies exact OS WindowInsets padding on the root view */
-  padding-top: max(env(safe-area-inset-top, 0px), 12px);
+  padding-top: max(env(safe-area-inset-top, 0px), 16px);
 }
 .pb-safe {
   padding-bottom: max(env(safe-area-inset-bottom, 0px), 14px);
@@ -235,6 +235,7 @@ body {
   height: 100dvh;
   position: relative;
   overflow: hidden;
+  padding-top: env(safe-area-inset-top, 0px);
   background: radial-gradient(circle at 50% 0%, var(--bg2) 0%, var(--bg) 56%);
 }
 
@@ -245,6 +246,7 @@ body {
   .pwa-shell {
     width: 393px;
     height: min(852px, calc(100dvh - 36px));
+    padding-top: 0;
     border-radius: 44px;
     border: 1px solid rgba(255, 255, 255, 0.14);
     box-shadow:

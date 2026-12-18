@@ -228,6 +228,7 @@ export function FocuzzzApp() {
   const [toast, setToast] = useState<string | null>(null);
 
   const realtimeRef = useRef<ReturnType<typeof subscribeToStudyRoom> | null>(null);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
   const friendsPresenceRef = useRef<ReturnType<typeof subscribeGlobalFriendsPresence> | null>(null);
   const friendPresenceInitRef = useRef(false);
   const prevFriendStudyingRef = useRef<Record<string, number>>({});
@@ -1288,8 +1289,27 @@ export function FocuzzzApp() {
 
   const handleOpenMiniPlayer = (lesson: MiniPlayerLesson) => {
     setMiniPlayer(lesson);
+    if (!activeTaskId) {
+      setActiveSkill(lesson.title);
+    }
     setTab('focus');
     setOpenSkill(null);
+    requestAnimationFrame(() => {
+      mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  };
+
+  const handleVideoPlay = (lesson: MiniPlayerLesson) => {
+    const label = activeTaskId ? undefined : lesson.title;
+    if (!activeTaskId) {
+      setActiveSkill(lesson.title);
+    }
+    if (!runRef.current) {
+      startOrResumeTimer({
+        sessionType: 'focus',
+        skill: label,
+      });
+    }
   };
 
   const handleStartTask = (task: TaskItem) => {
@@ -1559,7 +1579,7 @@ export function FocuzzzApp() {
           </div>
         ) : (
           <>
-            <main className="flex-1 px-safe pt-safe pb-nav-scroll overflow-y-auto no-scrollbar">
+            <main ref={mainScrollRef} className="flex-1 px-safe pt-safe pb-nav-scroll overflow-y-auto no-scrollbar">
               {/* Clean Offline Banner & Retry State (Timer, Tasks & Ambient Audio remain 100% usable offline) */}
               {!isOnline && (
                 <div
@@ -1632,6 +1652,7 @@ export function FocuzzzApp() {
                     setTab('tasks');
                   }}
                   onWatchLesson={handleOpenMiniPlayer}
+                  onVideoPlay={handleVideoPlay}
                   onCloseMiniPlayer={() => setMiniPlayer(null)}
                   onSelectMode={(m) => {
                     resetActiveTimer(m);
