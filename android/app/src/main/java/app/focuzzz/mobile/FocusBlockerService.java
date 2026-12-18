@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService;
 import android.content.Intent;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 
 /**
  * Watches which app comes to the foreground. If a focus session is active
@@ -20,11 +21,46 @@ public class FocusBlockerService extends AccessibilityService {
         if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
         CharSequence pkg = event.getPackageName();
         if (pkg == null) return;
-        String packageName = pkg.toString();
+        String packageName = pkg.toString().trim();
+        if (packageName.isEmpty()) return;
+
+        // Ignore transient non-app overlays (toasts, popups, IMEs, volume/status overlays)
+        CharSequence cls = event.getClassName();
+        if (cls != null) {
+            String className = cls.toString();
+            if (
+                className.contains("Toast") ||
+                className.contains("PopupWindow") ||
+                className.contains("InputMethod") ||
+                className.contains("VolumeDialog") ||
+                className.contains("StatusBar")
+            ) {
+                return;
+            }
+        }
+
+        // If Focuzzz itself is still the active root window (e.g. embedded YouTube video,
+        // WebView fullscreen surface, or in-app dialog firing a transient window event),
+        // NEVER trigger BlockActivity.
+        try {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root != null) {
+                CharSequence rootPkg = root.getPackageName();
+                boolean stillInFocuzzz = rootPkg != null && getPackageName().equals(rootPkg.toString());
+                root.recycle();
+                if (stillInFocuzzz) {
+                    return;
+                }
+            }
+        } catch (Exception ignored) {
+            // Proceed safely to package checks
+        }
+
         Log.d("FocuzzzBlocker", "window=" + packageName
             + " session=" + FocusBlockerStore.isSessionActive(this)
             + " blockAll=" + FocusBlockerStore.isBlockAll(this)
             + " blocked=" + FocusBlockerStore.getBlockedPackages(this));
+
         if (packageName.equals(launcherPackage())) return;
         if (!FocusBlockerStore.isBlocked(this, packageName)) {
             if (!packageName.equals(getPackageName())) lastBlockedPackage = null;

@@ -71,9 +71,11 @@ public final class FocusBlockerStore {
         return "ar".equals(stored) ? "ar" : "en";
     }
 
-    // Never blocked even in block-everything mode: Focuzzz itself, system UI,
-    // and the phone/emergency apps, so calls and the home screen still work.
-    private static boolean isAlwaysAllowed(Context context, String packageName) {
+    // Never blocked even in block-everything mode: Focuzzz itself, Android WebView
+    // (for in-app YouTube lesson videos), system UI, permission dialogs, keyboards/IMEs,
+    // and phone/emergency apps.
+    public static boolean isAlwaysAllowed(Context context, String packageName) {
+        if (packageName == null || packageName.isEmpty()) return true;
         if (packageName.equals(context.getPackageName())) return true;
         switch (packageName) {
             case "android":
@@ -82,16 +84,50 @@ public final class FocusBlockerStore {
             case "com.google.android.dialer":
             case "com.android.emergency":
             case "com.android.server.telecom":
+            case "com.google.android.webview":
+            case "com.android.webview":
+            case "com.huawei.webview":
+            case "com.oplus.webview":
+            case "com.coloros.webview":
+            case "com.android.permissioncontroller":
+            case "com.google.android.permissioncontroller":
+            case "com.android.packageinstaller":
+            case "com.google.android.packageinstaller":
+            case "com.google.android.inputmethod.latin":
+            case "com.samsung.android.honeyboard":
                 return true;
             default:
-                return false;
+                break;
         }
+        // Always allow enabled keyboard / input method services
+        try {
+            android.view.inputmethod.InputMethodManager imm =
+                (android.view.inputmethod.InputMethodManager) context.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                for (android.view.inputmethod.InputMethodInfo info : imm.getEnabledInputMethodList()) {
+                    if (packageName.equals(info.getPackageName())) return true;
+                }
+            }
+        } catch (Exception ignored) {
+            // Fall through
+        }
+        return false;
     }
 
     public static boolean isBlocked(Context context, String packageName) {
-        if (packageName == null) return false;
+        if (packageName == null || packageName.isEmpty()) return false;
         if (isAlwaysAllowed(context, packageName)) return false;
         if (!isSessionActive(context)) return false;
-        return isBlockAll(context) || getBlockedPackages(context).contains(packageName);
+        if (getBlockedPackages(context).contains(packageName)) return true;
+        if (isBlockAll(context)) {
+            // In block-everything mode, only block real launchable user apps — never
+            // background system services, WebView helpers, or transient OS overlays.
+            try {
+                return context.getPackageManager().getLaunchIntentForPackage(packageName) != null;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+        return false;
     }
 }
