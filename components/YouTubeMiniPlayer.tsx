@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 
 export interface MiniPlayerLesson {
   videoId: string;
@@ -12,13 +12,17 @@ export interface MiniPlayerLesson {
 export function YouTubeMiniPlayer({
   lesson,
   prominent = false,
+  compact = false,
   timerRunning = false,
   labels,
+  modeToggleLabel,
+  onToggleViewMode,
   onVideoPlay,
   onClose,
 }: {
   lesson: MiniPlayerLesson;
   prominent?: boolean;
+  compact?: boolean;
   timerRunning?: boolean;
   labels: {
     miniPlayerTitle: string;
@@ -26,20 +30,16 @@ export function YouTubeMiniPlayer({
     expandPlayer: string;
     openYt: string;
   };
+  modeToggleLabel?: string;
+  onToggleViewMode?: () => void;
   onVideoPlay?: (lesson: MiniPlayerLesson) => void;
   onClose: () => void;
 }) {
-  const [collapsed, setCollapsed] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const onVideoPlayRef = useRef(onVideoPlay);
   onVideoPlayRef.current = onVideoPlay;
   const lessonRef = useRef(lesson);
   lessonRef.current = lesson;
-
-  // Reset collapse state whenever a new lesson video is loaded
-  useEffect(() => {
-    setCollapsed(false);
-  }, [lesson.videoId]);
 
   const originParam =
     typeof window !== 'undefined' && window.location?.origin && window.location.origin.startsWith('http')
@@ -49,6 +49,16 @@ export function YouTubeMiniPlayer({
   const embedSrc = lesson.videoId.startsWith('list:')
     ? `https://www.youtube-nocookie.com/embed/videoseries?list=${lesson.videoId.slice(5)}&rel=0&enablejsapi=1&playsinline=1${originParam}`
     : `https://www.youtube-nocookie.com/embed/${lesson.videoId}?rel=0&modestbranding=1&enablejsapi=1&playsinline=1${originParam}`;
+
+  const pauseYouTube = () => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    try {
+      win.postMessage(JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }), '*');
+    } catch {
+      // ignore
+    }
+  };
 
   // Listen for YouTube IFrame API playerState === 1 (PLAYING) postMessages
   useEffect(() => {
@@ -80,7 +90,11 @@ export function YouTubeMiniPlayer({
     };
 
     window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
+    return () => {
+      window.removeEventListener('message', handleMessage);
+      // Cleanly pause video on unmount (e.g. tab switch or close) so audio never leaks in background
+      pauseYouTube();
+    };
   }, []);
 
   const registerYouTubeListeners = () => {
@@ -97,18 +111,21 @@ export function YouTubeMiniPlayer({
     }
   };
 
+  // NOTE: Intentionally avoid `backdrop-filter` and CSS `transform` on this wrapper
+  // so Android WebView NEVER drops the hardware-accelerated video surface when toggling Clock Dial.
   return (
     <div
       id="yt-mini-player"
-      className={`card-panel anim-up mt-2.5 rounded-2xl overflow-hidden ${prominent ? 'shadow-xl' : ''}`}
+      className="mt-2.5 rounded-2xl overflow-hidden"
       style={{
-        borderColor: timerRunning ? 'var(--a1)' : 'var(--line-strong)',
-        boxShadow: timerRunning ? '0 0 28px var(--halo)' : '0 10px 28px rgba(0,0,0,0.35)',
+        background: 'var(--surface)',
+        border: `1px solid ${timerRunning ? 'var(--a1)' : 'var(--line-strong)'}`,
+        boxShadow: timerRunning ? '0 0 24px var(--halo)' : '0 8px 24px rgba(0,0,0,0.32)',
       }}
     >
       <div
         className="flex items-center justify-between gap-2 px-3 py-2"
-        style={{ background: 'var(--surface-2)', borderBottom: collapsed ? 'none' : '1px solid var(--line)' }}
+        style={{ background: 'var(--surface-2)', borderBottom: '1px solid var(--line)' }}
       >
         <div className="flex items-center gap-2 min-w-0">
           <span
@@ -131,14 +148,15 @@ export function YouTubeMiniPlayer({
           </div>
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          {!prominent && (
+          {onToggleViewMode && modeToggleLabel && (
             <button
               type="button"
-              onClick={() => setCollapsed((c) => !c)}
-              className="press h-7 px-2 rounded-lg text-[10.5px] font-semibold cursor-pointer"
-              style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--muted)' }}
+              id="toggle-video-dial-btn"
+              onClick={onToggleViewMode}
+              className="press h-7 px-2 rounded-lg text-[10.5px] font-semibold cursor-pointer whitespace-nowrap"
+              style={{ background: 'var(--soft)', border: '1px solid var(--a1)', color: 'var(--a2)' }}
             >
-              {collapsed ? labels.expandPlayer : labels.collapsePlayer}
+              {modeToggleLabel}
             </button>
           )}
           <a
@@ -146,14 +164,17 @@ export function YouTubeMiniPlayer({
             target="_blank"
             rel="noopener noreferrer"
             className="press h-7 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center no-underline"
-            style={{ background: 'var(--soft)', border: '1px solid var(--line-strong)', color: 'var(--a2)' }}
+            style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--muted)' }}
             title={labels.openYt}
           >
             ↗
           </a>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              pauseYouTube();
+              onClose();
+            }}
             aria-label="Close mini-player"
             className="press w-7 h-7 rounded-lg text-xs cursor-pointer"
             style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--muted)' }}
@@ -163,19 +184,20 @@ export function YouTubeMiniPlayer({
         </div>
       </div>
 
-      {!collapsed && (
-        <div className="relative w-full aspect-video bg-black">
-          <iframe
-            ref={iframeRef}
-            onLoad={registerYouTubeListeners}
-            className="absolute inset-0 w-full h-full border-0"
-            src={embedSrc}
-            title={lesson.title}
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowFullScreen
-          />
-        </div>
-      )}
+      {/* Video surface stays visible in BOTH Video-First and compact Clock Dial modes (never hidden while playing) */}
+      <div
+        className={`relative w-full bg-black ${compact && !prominent ? 'h-[158px]' : 'aspect-video'}`}
+      >
+        <iframe
+          ref={iframeRef}
+          onLoad={registerYouTubeListeners}
+          className="absolute inset-0 w-full h-full border-0"
+          src={embedSrc}
+          title={lesson.title}
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+          allowFullScreen
+        />
+      </div>
     </div>
   );
 }

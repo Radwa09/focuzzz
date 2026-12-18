@@ -349,8 +349,36 @@ export function FocusTab({
         </span>
       </div>
 
-      {/* Active Task Banner OR Select Task Pill (Hidden in Video-First Mode to keep video prominent) */}
-      {!isVideoFirst &&
+      {/* Stable-Position In-App YouTube Mini-Player (Always visibly docked in BOTH Video-First & Clock Dial modes) */}
+      {miniPlayer && (
+        <YouTubeMiniPlayer
+          lesson={miniPlayer}
+          prominent={isVideoFirst}
+          compact={!isVideoFirst}
+          timerRunning={run}
+          labels={{
+            miniPlayerTitle: L.miniPlayerTitle,
+            collapsePlayer: L.collapsePlayer,
+            expandPlayer: L.expandPlayer,
+            openYt: L.openYt,
+          }}
+          modeToggleLabel={
+            isVideoFirst
+              ? lang === 'ar'
+                ? '⏱ الساعة'
+                : '⏱ Clock Dial'
+              : lang === 'ar'
+                ? '🎬 الفيديو'
+                : '🎬 Video Focus'
+          }
+          onToggleViewMode={() => setVideoFirstMode((v) => !v)}
+          onVideoPlay={onVideoPlay}
+          onClose={onCloseMiniPlayer}
+        />
+      )}
+
+      {/* Active Task Banner OR Select Task Pill (Only when no lesson video is docked) */}
+      {!miniPlayer &&
         (hasActiveFocus ? (
           <div
             id="active-task-banner"
@@ -423,38 +451,6 @@ export function FocusTab({
             </button>
           </div>
         ))}
-
-      {/* Collapsible / Prominent In-App YouTube Mini-Player (Auto-starts timer on play) */}
-      {miniPlayer && (
-        <YouTubeMiniPlayer
-          lesson={miniPlayer}
-          prominent={isVideoFirst}
-          timerRunning={run}
-          labels={{
-            miniPlayerTitle: L.miniPlayerTitle,
-            collapsePlayer: L.collapsePlayer,
-            expandPlayer: L.expandPlayer,
-            openYt: L.openYt,
-          }}
-          onVideoPlay={onVideoPlay}
-          onClose={onCloseMiniPlayer}
-        />
-      )}
-
-      {/* Mode Switch Pill when a lesson video is active (Video-First <-> Full Clock Dial) */}
-      {miniPlayer && !isVideoFirst && (
-        <div className="mt-2.5 flex justify-center">
-          <button
-            type="button"
-            onClick={() => setVideoFirstMode(true)}
-            className="card-panel press h-7 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-            style={{ color: 'var(--a2)', borderColor: 'var(--a1)' }}
-          >
-            <span>🎬</span>
-            <span>{lang === 'ar' ? 'وضع الفيديو والتركيز' : 'Video-First Focus'}</span>
-          </button>
-        </div>
-      )}
 
       {/* Mode / Preset Strip + Smart Custom Time Input */}
       <div className="fo-dim flex items-center justify-center gap-1.5 mt-3.5 flex-wrap">

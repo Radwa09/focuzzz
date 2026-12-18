@@ -945,10 +945,19 @@ function saveTaskMetaMap(userId: string, map: Record<string, TaskExtraMeta>): vo
   saveStore(`tasks_meta_${userId}`, map);
 }
 
+function loadPendingTaskIds(userId: string): string[] {
+  return loadStore<string[]>(`pending_tasks_${userId}`, []);
+}
+
+function savePendingTaskIds(userId: string, ids: string[]): void {
+  saveStore(`pending_tasks_${userId}`, Array.from(new Set(ids)));
+}
+
 export async function loadTasks(user: User | null): Promise<TaskItem[]> {
   if (!user) return loadStore<TaskItem[]>('guest_tasks', []);
   const metaMap = loadTaskMetaMap(user.id);
   const localFallback = loadStore<TaskItem[]>(`tasks_${user.id}`, []);
+  const pendingIds = new Set(loadPendingTaskIds(user.id));
   const sb = getSupabaseClient();
   if (!sb) return localFallback;
 
@@ -981,8 +990,19 @@ export async function loadTasks(user: User | null): Promise<TaskItem[]> {
         ytUrl: r.youtube_url || extra?.ytUrl || undefined,
       };
     });
-    saveStore(`tasks_${user.id}`, remote);
-    return remote;
+
+    // Never wipe locally-created/edited tasks that are still pending DB sync (offline or missing DB GRANT)
+    const remoteIds = new Set(remote.map((t) => t.id));
+    const unsyncedLocal = localFallback.filter((t) => pendingIds.has(t.id) && !remoteIds.has(t.id));
+    const merged = [...unsyncedLocal, ...remote];
+
+    const stillPending = Array.from(pendingIds).filter((id) => !remoteIds.has(id));
+    if (stillPending.length !== pendingIds.size) {
+      savePendingTaskIds(user.id, stillPending);
+    }
+
+    saveStore(`tasks_${user.id}`, merged);
+    return merged;
   } catch (err) {
     console.warn('[Focuzzz] loadTasks exception:', err);
     return localFallback;
@@ -997,6 +1017,10 @@ export async function saveTaskItem(
   const storeKey = user ? `tasks_${user.id}` : 'guest_tasks';
   saveStore(storeKey, allNext);
   if (!user) return { error: null };
+
+  // Mark pending immediately so any concurrent poll cannot wipe the optimistic task
+  const prevPending = loadPendingTaskIds(user.id);
+  savePendingTaskIds(user.id, [...prevPending, task.id]);
 
   // Persist rich client metadata (tag, target minutes, linked YouTube lesson) per user_id
   const metaMap = loadTaskMetaMap(user.id);
@@ -1014,7 +1038,7 @@ export async function saveTaskItem(
 
   // Matches exact live `tasks` columns: id, user_id, title, state, completed_at, updated_at
   // while adaptiveWrite strips any optional columns not present in PostgREST schema cache
-  return adaptiveWrite(
+  const res = await adaptiveWrite(
     'tasks',
     'upsert',
     {
@@ -1033,6 +1057,14 @@ export async function saveTaskItem(
     },
     { onConflict: 'id' }
   );
+
+  if (!res.error) {
+    savePendingTaskIds(
+      user.id,
+      loadPendingTaskIds(user.id).filter((id) => id !== task.id)
+    );
+  }
+  return res;
 }
 
 export async function deleteTaskItem(
@@ -1043,6 +1075,11 @@ export async function deleteTaskItem(
   const storeKey = user ? `tasks_${user.id}` : 'guest_tasks';
   saveStore(storeKey, allNext);
   if (!user) return { error: null };
+
+  savePendingTaskIds(
+    user.id,
+    loadPendingTaskIds(user.id).filter((id) => id !== taskId)
+  );
 
   const metaMap = loadTaskMetaMap(user.id);
   delete metaMap[taskId];
