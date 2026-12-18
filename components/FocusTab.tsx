@@ -664,10 +664,20 @@ export function FocusTab({
             </div>
             {/* Frosted Glass Dial on Study Violet; Original Clean Minimal Dial on the 4 Dark Themes */}
             <div
+              role="button"
+              tabIndex={0}
+              onClick={onToggleRun}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onToggleRun();
+                }
+              }}
+              aria-label={run ? L.stopBtn : L.startBtn}
               className={
                 isLavender
-                  ? 'relative dial-fluid mx-auto rounded-full backdrop-blur-md bg-white/65'
-                  : 'relative dial-fluid mx-auto rounded-full'
+                  ? 'relative dial-fluid mx-auto rounded-full backdrop-blur-md bg-white/65 cursor-pointer'
+                  : 'relative dial-fluid mx-auto rounded-full cursor-pointer'
               }
               style={
                 isLavender

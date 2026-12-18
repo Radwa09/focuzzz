@@ -39,6 +39,7 @@ declare global {
 interface YTPlayerInstance {
   playVideo?: () => void;
   pauseVideo?: () => void;
+  getPlayerState?: () => number;
   destroy?: () => void;
 }
 
@@ -116,6 +117,7 @@ export function YouTubeMiniPlayer({
   const [apiFailed, setApiFailed] = useState(false);
   const hostElRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayerInstance | null>(null);
+  const lastPlayerStateRef = useRef<number>(-1);
   const onVideoPlayRef = useRef(onVideoPlay);
   onVideoPlayRef.current = onVideoPlay;
   const lessonRef = useRef(lesson);
@@ -125,12 +127,14 @@ export function YouTubeMiniPlayer({
   useEffect(() => {
     setActivated(lesson.videoId.startsWith('list:'));
     setApiFailed(false);
+    lastPlayerStateRef.current = -1;
   }, [lesson.videoId]);
 
   // Mount official YouTube IFrame Player API (`YT.Player`) once activated
   useEffect(() => {
     if (!activated || apiFailed) return;
     let cancelled = false;
+    let pollId: ReturnType<typeof setInterval> | null = null;
 
     loadYouTubeIframeAPI().then(() => {
       if (cancelled) return;
@@ -155,7 +159,14 @@ export function YouTubeMiniPlayer({
         playsinline: 1,
         enablejsapi: 1,
       };
-      if (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {
+      // Only pass `origin` on real remote HTTPS hosts; omit on Capacitor `https://localhost` / `capacitor://`
+      // so Android WebView never rejects YouTube postMessage events due to origin mismatch.
+      if (
+        typeof window !== 'undefined' &&
+        window.location?.origin?.startsWith('https://') &&
+        window.location.hostname !== 'localhost' &&
+        window.location.hostname !== '127.0.0.1'
+      ) {
         playerVars.origin = window.location.origin;
       }
       if (isPlaylist) {
@@ -165,20 +176,38 @@ export function YouTubeMiniPlayer({
 
       try {
         playerRef.current = new window.YT.Player(mountNode, {
-          host: 'https://www.youtube-nocookie.com',
+          host: 'https://www.youtube.com',
           videoId: isPlaylist ? undefined : lesson.videoId,
           width: '100%',
           height: '100%',
           playerVars,
           events: {
             onStateChange: (e) => {
+              const prev = lastPlayerStateRef.current;
+              lastPlayerStateRef.current = e.data;
               // YT.PlayerState.PLAYING === 1
-              if (e.data === 1) {
+              if (e.data === 1 && prev !== 1) {
                 onVideoPlayRef.current?.(lessonRef.current);
               }
             },
           },
         });
+
+        // Backup state-transition watcher for Android WebView in case onStateChange is throttled
+        pollId = setInterval(() => {
+          try {
+            const st = playerRef.current?.getPlayerState?.();
+            if (typeof st === 'number') {
+              const prev = lastPlayerStateRef.current;
+              lastPlayerStateRef.current = st;
+              if (st === 1 && prev !== 1) {
+                onVideoPlayRef.current?.(lessonRef.current);
+              }
+            }
+          } catch {
+            // ignore
+          }
+        }, 1000);
       } catch {
         setApiFailed(true);
       }
@@ -186,6 +215,7 @@ export function YouTubeMiniPlayer({
 
     return () => {
       cancelled = true;
+      if (pollId) clearInterval(pollId);
       try {
         playerRef.current?.pauseVideo?.();
         playerRef.current?.destroy?.();

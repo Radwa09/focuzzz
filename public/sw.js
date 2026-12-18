@@ -1,4 +1,4 @@
-const CACHE_NAME = 'focuzzz-pwa-v8';
+const CACHE_NAME = 'focuzzz-pwa-v9';
 const PRECACHE_URLS = ['/', '/manifest.json', '/logo.png', '/timer-bg.png', '/favicon.ico', '/icon.svg', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -23,9 +23,18 @@ self.addEventListener('fetch', (event) => {
   // Never cache Supabase Auth/API requests
   if (url.hostname.includes('supabase.co')) return;
 
-  if (event.request.mode === 'navigate') {
+  // Network-first for HTML & Next.js JS/CSS chunks so updates take effect immediately
+  if (event.request.mode === 'navigate' || url.pathname.startsWith('/_next/')) {
     event.respondWith(
-      fetch(event.request).catch(() => caches.match('/'))
+      fetch(event.request)
+        .then((res) => {
+          if (res.ok && url.origin === self.location.origin) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(event.request, copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match(event.request).then((m) => m || caches.match('/')))
     );
     return;
   }
