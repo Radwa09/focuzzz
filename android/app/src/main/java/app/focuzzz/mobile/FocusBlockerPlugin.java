@@ -10,6 +10,9 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.os.Build;
 import android.provider.Settings;
 import android.text.TextUtils;
@@ -170,10 +173,10 @@ public class FocusBlockerPlugin extends Plugin {
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
             ? new Notification.Builder(context, TIMER_CHANNEL_ID)
             : new Notification.Builder(context);
-        int iconId = context.getResources().getIdentifier(
-            "ic_stat_focuzzz", "drawable", context.getPackageName());
+        Bitmap largeLogo = BitmapFactory.decodeResource(context.getResources(), R.mipmap.ic_launcher);
         builder
-            .setSmallIcon(iconId != 0 ? iconId : android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_stat_focuzzz)
+            .setColor(Color.parseColor("#7C3AED"))
             .setContentTitle(title)
             .setContentText(body)
             .setContentIntent(contentIntent)
@@ -183,6 +186,9 @@ public class FocusBlockerPlugin extends Plugin {
             .setShowWhen(true)
             .setWhen(baseMs != null ? baseMs : System.currentTimeMillis())
             .setUsesChronometer(true);
+        if (largeLogo != null) {
+            builder.setLargeIcon(largeLogo);
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             builder.setChronometerCountDown(Boolean.TRUE.equals(countDown));
         }

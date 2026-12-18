@@ -1097,15 +1097,30 @@ export async function loadUserStudyRooms(user: User): Promise<StudyRoom[]> {
       }
     }
 
+    const roomIds = rows.map((r) => String(r.id));
+    const memberCountMap = new Map<string, number>();
+    if (roomIds.length > 0) {
+      const { data: allMemRows } = await sb
+        .from('room_members')
+        .select('room_id')
+        .in('room_id', roomIds);
+      for (const m of (allMemRows || []) as any[]) {
+        const rid = String(m.room_id);
+        memberCountMap.set(rid, (memberCountMap.get(rid) || 0) + 1);
+      }
+    }
+
     return rows.map((r: any) => {
       const hid = r.owner_id || r.created_by ? String(r.owner_id || r.created_by) : undefined;
       const host = hid ? hostMap.get(hid) : undefined;
+      const rid = String(r.id);
+      const liveCount = memberCountMap.get(rid);
       return {
-        id: String(r.id),
+        id: rid,
         name: r.name || r.title || 'Study Room',
         inviteCode: r.invite_code || undefined,
         cat: r.category || r.track || 'Study',
-        memberCount: Number(r.member_count ?? 1),
+        memberCount: Math.max(1, liveCount ?? Number(r.member_count ?? 1)),
         maxMembers: Math.min(MAX_ROOM_MEMBERS, Number(r.max_members ?? MAX_ROOM_MEMBERS)),
         isPrivate: Boolean(r.is_private),
         requiresApproval: Boolean(r.requires_approval ?? r.is_private),
@@ -1117,6 +1132,118 @@ export async function loadUserStudyRooms(user: User): Promise<StudyRoom[]> {
   } catch {
     return [];
   }
+}
+
+/** Persists the current user's membership in `public.room_members` when entering an open room */
+export async function joinRoomMembership(user: User, roomId: string): Promise<void> {
+  if (!roomId || roomId.startsWith('invite-') || roomId.startsWith('room-')) return;
+  await adaptiveWrite(
+    'room_members',
+    'upsert',
+    { room_id: roomId, user_id: user.id, role: 'member' },
+    { onConflict: 'room_id,user_id' }
+  );
+}
+
+/** Loads all persisted members of a room from `public.room_members` joined with `public.profiles` */
+export async function loadRoomMembersFromDb(
+  roomId: string,
+  myUserId: string | null
+): Promise<RoomMember[]> {
+  const sb = getSupabaseClient();
+  if (!sb || !roomId || roomId.startsWith('invite-') || roomId.startsWith('room-')) return [];
+  try {
+    const { data: memRows, error: memErr } = await sb
+      .from('room_members')
+      .select('*')
+      .eq('room_id', roomId)
+      .limit(MAX_ROOM_MEMBERS);
+    if (memErr || !memRows || memRows.length === 0) return [];
+
+    const userIds = Array.from(
+      new Set((memRows as any[]).map((m) => String(m.user_id || '')).filter(Boolean))
+    );
+    if (userIds.length === 0) return [];
+
+    const { data: profs } = await sb
+      .from('profiles')
+      .select('id, display_name, full_name, username, avatar_url, avatar_idx, last_seen_at')
+      .in('id', userIds);
+
+    const profMap = new Map<string, any>();
+    for (const p of (profs || []) as any[]) {
+      profMap.set(String(p.id), p);
+    }
+
+    const nowMs = Date.now();
+    return userIds.map((uid) => {
+      const p = profMap.get(uid);
+      const lastSeenMs = p?.last_seen_at ? new Date(p.last_seen_at).getTime() : 0;
+      const recentlyActive = lastSeenMs > 0 && nowMs - lastSeenMs < 5 * 60_000;
+      return {
+        id: uid,
+        userId: uid,
+        name: p?.display_name || p?.full_name || p?.username || 'Student',
+        sec: 0,
+        active: recentlyActive,
+        mood: recentlyActive ? 'focus' : 'break',
+        me: myUserId === uid,
+        hideRank: false,
+        avatarUrl: p?.avatar_url || null,
+        avatarIdx: typeof p?.avatar_idx === 'number' ? p.avatar_idx : 0,
+        task: '',
+      };
+    });
+  } catch (err) {
+    console.warn('[Focuzzz] loadRoomMembersFromDb fallback:', err);
+    return [];
+  }
+}
+
+/** Merges persisted `room_members` rows with live Supabase Realtime Presence peers so all room members show */
+export function mergeRoomMembers(
+  dbMembers: RoomMember[],
+  livePeers: RoomPresencePayload[],
+  myUserId: string | null
+): RoomMember[] {
+  const byId = new Map<string, RoomMember>();
+  for (const m of dbMembers) {
+    byId.set(m.userId, { ...m, me: myUserId === m.userId });
+  }
+  for (const p of livePeers) {
+    const existing = byId.get(p.userId);
+    byId.set(p.userId, {
+      id: p.userId,
+      userId: p.userId,
+      name: p.name || existing?.name || 'Student',
+      sec: Math.max(p.elapsedSec || 0, existing?.sec || 0),
+      active: p.status === 'studying',
+      mood: p.status === 'studying' ? 'focus' : 'break',
+      me: myUserId === p.userId,
+      hideRank: p.hideRank,
+      avatarUrl: p.avatarUrl || existing?.avatarUrl || null,
+      avatarIdx: typeof p.avatarIdx === 'number' ? p.avatarIdx : existing?.avatarIdx || 0,
+      task: p.taskTitle || existing?.task || '',
+    });
+  }
+  return Array.from(byId.values());
+}
+
+/** Subscribes to live `public.room_members` changes for the active room */
+export function subscribeRoomMembersChanges(roomId: string, onChange: () => void): () => void {
+  const sb = getSupabaseClient();
+  if (!sb || !roomId || roomId.startsWith('invite-') || roomId.startsWith('room-')) return () => {};
+  const ch = sb
+    .channel(`focuzzz-room-members:${roomId}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'room_members', filter: `room_id=eq.${roomId}` },
+      () => onChange()
+    )
+    .subscribe();
+  return () => {
+    sb.removeChannel(ch);
+  };
 }
 
 /** 5b. Owner-Approved Room Join Requests (`room_join_requests`) */

@@ -49,6 +49,9 @@ export function AuthScreen({
   const [nameInput, setNameInput] = useState(userName);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
@@ -60,6 +63,38 @@ export function AuthScreen({
   }, []);
 
   const isValidEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
+  const pwHasMinLen = password.length >= 8;
+  const pwHasLetter = /[A-Za-z\u0600-\u06FF]/.test(password);
+  const pwHasNumber = /\d/.test(password);
+  const pwMatches = confirmPassword.length > 0 && password === confirmPassword;
+
+  const getSignupPasswordError = (): string | null => {
+    const missingAr: string[] = [];
+    const missingEn: string[] = [];
+    if (!pwHasMinLen) {
+      missingAr.push('8 أحرف على الأقل');
+      missingEn.push('at least 8 characters');
+    }
+    if (!pwHasLetter) {
+      missingAr.push('حرف واحد على الأقل');
+      missingEn.push('at least 1 letter');
+    }
+    if (!pwHasNumber) {
+      missingAr.push('رقم واحد على الأقل');
+      missingEn.push('at least 1 number');
+    }
+    if (missingEn.length > 0) {
+      return lang === 'ar'
+        ? `كلمة المرور غير مكتملة — يجب أن تحتوي على: ${missingAr.join('، ')}.`
+        : `Password requirements missing: ${missingEn.join(', ')}.`;
+    }
+    if (password !== confirmPassword) {
+      return lang === 'ar'
+        ? 'كلمتا المرور غير متطابقتين — يرجى التأكد من تطابقهما.'
+        : 'Passwords do not match — please re-enter to confirm.';
+    }
+    return null;
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,11 +105,17 @@ export function AuthScreen({
       setErrorMsg(lang === 'ar' ? 'يرجى إدخال بريد إلكتروني صحيح.' : 'Please enter a valid email address.');
       return;
     }
-    if (password.trim().length < 6) {
+    if (isSignup) {
+      const pwErr = getSignupPasswordError();
+      if (pwErr) {
+        setErrorMsg(pwErr);
+        return;
+      }
+    } else if (password.length < 6) {
       setErrorMsg(
         lang === 'ar'
-          ? 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.'
-          : 'Password must be at least 6 characters long.'
+          ? 'يرجى إدخال كلمة المرور (6 أحرف على الأقل).'
+          : 'Please enter your password (at least 6 characters).'
       );
       return;
     }
@@ -238,6 +279,7 @@ export function AuthScreen({
           {/* Theme-Adaptive Pathly Login / Sign Up Form */}
           <form
             onSubmit={handleSubmit}
+            noValidate
             onFocus={() => setAwake(true)}
             className="card-panel mt-3.5 p-4 rounded-[26px] flex flex-col gap-2.5"
           >
@@ -286,18 +328,109 @@ export function AuthScreen({
           className="h-11 rounded-xl px-3.5 text-sm"
           style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
         />
-        <input
-          id="auth-pass"
-          type="password"
-          required
-          minLength={6}
-          autoComplete={isSignup ? 'new-password' : 'current-password'}
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder={L.passPh}
-          className="h-11 rounded-xl px-3.5 text-sm"
-          style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
-        />
+        <div className="relative">
+          <input
+            id="auth-pass"
+            type={showPassword ? 'text' : 'password'}
+            required
+            autoComplete={isSignup ? 'new-password' : 'current-password'}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={L.passPh}
+            className="w-full h-11 rounded-xl ps-3.5 pe-11 text-sm"
+            style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
+          />
+          <button
+            type="button"
+            onClick={() => setShowPassword((v) => !v)}
+            aria-label={
+              showPassword
+                ? lang === 'ar'
+                  ? 'إخفاء كلمة المرور'
+                  : 'Hide password'
+                : lang === 'ar'
+                  ? 'إظهار كلمة المرور'
+                  : 'Show password'
+            }
+            className="absolute inset-y-0 end-1.5 my-auto w-9 h-9 rounded-lg grid place-items-center bg-transparent border-0 cursor-pointer"
+            style={{ color: showPassword ? 'var(--a2)' : 'var(--muted)' }}
+          >
+            {showPassword ? (
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                <line x1="1" y1="1" x2="23" y2="23" />
+              </svg>
+            ) : (
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+            )}
+          </button>
+        </div>
+
+        {isSignup && (
+          <>
+            <div className="relative">
+              <input
+                id="auth-pass-confirm"
+                type={showConfirmPassword ? 'text' : 'password'}
+                required
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder={lang === 'ar' ? 'تأكيد كلمة المرور' : 'Confirm password'}
+                className="w-full h-11 rounded-xl ps-3.5 pe-11 text-sm"
+                style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirmPassword((v) => !v)}
+                aria-label={
+                  showConfirmPassword
+                    ? lang === 'ar'
+                      ? 'إخفاء تأكيد كلمة المرور'
+                      : 'Hide confirm password'
+                    : lang === 'ar'
+                      ? 'إظهار تأكيد كلمة المرور'
+                      : 'Show confirm password'
+                }
+                className="absolute inset-y-0 end-1.5 my-auto w-9 h-9 rounded-lg grid place-items-center bg-transparent border-0 cursor-pointer"
+                style={{ color: showConfirmPassword ? 'var(--a2)' : 'var(--muted)' }}
+              >
+                {showConfirmPassword ? (
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                    <line x1="1" y1="1" x2="23" y2="23" />
+                  </svg>
+                ) : (
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                )}
+              </button>
+            </div>
+            <div className="px-1 flex flex-wrap gap-x-3 gap-y-1 text-[10.5px]">
+              <span style={{ color: pwHasMinLen ? 'var(--a2)' : 'var(--muted)' }}>
+                {pwHasMinLen ? '✓' : '○'} {lang === 'ar' ? '8+ أحرف' : '8+ chars'}
+              </span>
+              <span style={{ color: pwHasLetter ? 'var(--a2)' : 'var(--muted)' }}>
+                {pwHasLetter ? '✓' : '○'} {lang === 'ar' ? 'حرف واحد' : '1 letter'}
+              </span>
+              <span style={{ color: pwHasNumber ? 'var(--a2)' : 'var(--muted)' }}>
+                {pwHasNumber ? '✓' : '○'} {lang === 'ar' ? 'رقم واحد' : '1 number'}
+              </span>
+              {confirmPassword.length > 0 && (
+                <span style={{ color: pwMatches ? 'var(--a2)' : '#FDA4AF' }}>
+                  {pwMatches ? '✓' : '✕'} {lang === 'ar' ? 'تطابق كلمة المرور' : 'Matches'}
+                </span>
+              )}
+            </div>
+          </>
+        )}
 
         {!isSignup && (
           <div className="flex justify-end -mt-1">
@@ -366,6 +499,7 @@ export function AuthScreen({
           type="button"
           onClick={() => {
             setIsSignup((v) => !v);
+            setConfirmPassword('');
             setErrorMsg(null);
             setInfoMsg(null);
           }}

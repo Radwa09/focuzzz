@@ -44,7 +44,7 @@ export async function ensureNotificationChannel(): Promise<void> {
       visibility: 1,
       vibration: true,
       lights: true,
-      lightColor: '#E06D53',
+      lightColor: '#7C3AED',
     });
 
     await LocalNotifications.createChannel({
@@ -340,7 +340,7 @@ export async function scheduleSessionCompletionNotification(
           foreground: true,
           autoCancel: true,
           smallIcon: SMALL_ICON_NAME,
-          iconColor: '#E06D53',
+          iconColor: '#7C3AED',
         },
       ],
     });
@@ -357,7 +357,7 @@ export async function scheduleSessionCompletionNotification(
             schedule: { at: new Date(fireAtMs) },
             isExactNotification: false,
             smallIcon: SMALL_ICON_NAME,
-            iconColor: '#E06D53',
+            iconColor: '#7C3AED',
           },
         ],
       });
@@ -439,11 +439,15 @@ export async function showOngoingTimerNotification(opts: {
     taskLabel.trim() || (isBreak ? (lang === 'ar' ? 'استراحة هادئة' : 'Cozy Break') : lang === 'ar' ? 'تركيز حر' : 'Free Focus');
   const title = isBreak
     ? lang === 'ar'
-      ? 'Focuzzz • في استراحة'
-      : 'Focuzzz • On Break'
+      ? 'Focuzzz · استراحة هادئة'
+      : 'Focuzzz · Cozy Break'
     : lang === 'ar'
-      ? 'Focuzzz • المؤقت يعمل الآن'
-      : 'Focuzzz • Timer Running';
+      ? 'Focuzzz · جلسة تركيز'
+      : 'Focuzzz · Focus Session';
+  const nativeBody =
+    lang === 'ar'
+      ? `${cleanLabel} · اضغط للعودة للجلسة`
+      : `${cleanLabel} · Tap to return to session`;
 
   let body = '';
   if (mode !== 'up' && endTimestampMs && endTimestampMs > Date.now()) {
@@ -473,7 +477,7 @@ export async function showOngoingTimerNotification(opts: {
       const baseMs = countDown
         ? (endTimestampMs as number)
         : Date.now() - Math.max(0, elapsedSec) * 1000;
-      const shown = await showNativeTimerNotification({ title, body: cleanLabel, baseMs, countDown });
+      const shown = await showNativeTimerNotification({ title, body: nativeBody, baseMs, countDown });
       if (shown) return;
       await ensureNotificationChannel();
       await LocalNotifications.schedule({
@@ -488,7 +492,7 @@ export async function showOngoingTimerNotification(opts: {
             isExactNotification: false,
             silent: true,
             smallIcon: SMALL_ICON_NAME,
-            iconColor: '#E06D53',
+            iconColor: '#7C3AED',
           },
         ],
       });
@@ -567,7 +571,7 @@ export async function sendTestFocusNotification(lang: 'ar' | 'en'): Promise<bool
             foreground: true,
             autoCancel: true,
             smallIcon: SMALL_ICON_NAME,
-            iconColor: '#E06D53',
+            iconColor: '#7C3AED',
           },
         ],
       });
@@ -608,7 +612,7 @@ export async function dispatchFocusNotification(
             foreground: true,
             autoCancel: true,
             smallIcon: SMALL_ICON_NAME,
-            iconColor: '#E06D53',
+            iconColor: '#7C3AED',
           },
         ],
       });

@@ -9,7 +9,7 @@
 	"plugins": {
 		"LocalNotifications": {
 			"smallIcon": "ic_stat_focuzzz",
-			"iconColor": "#E06D53"
+			"iconColor": "#7C3AED"
 		}
 	},
 	"webAppUrl": "https://focuzzz-web.vercel.app"

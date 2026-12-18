@@ -17,10 +17,12 @@ import {
   deleteUserAccountData,
   ensureUserProfileSynced,
   extractInviteCode,
+  joinRoomMembership,
   loadCommunityCourses,
   loadPathlyTrackAndSkills,
   loadRealFriends,
   loadRoomJoinRequests,
+  loadRoomMembersFromDb,
   loadRoomMessages180d,
   loadStudySessions,
   loadSyncedCourses,
@@ -28,6 +30,7 @@ import {
   loadUserProfile,
   loadUserStudyRooms,
   logActivityEvent,
+  mergeRoomMembers,
   migrateGuestSessionsToUser,
   migrateGuestTasksToUser,
   persistRoomMessage,
@@ -42,6 +45,7 @@ import {
   sendRoomJoinRequest,
   signOutUser,
   subscribeRoomJoinRequests,
+  subscribeRoomMembersChanges,
   subscribeToStudyRoom,
   subscribeUserRealtimeSync,
   syncCourseProgress,
@@ -192,6 +196,7 @@ export function FocuzzzApp() {
   const [outgoingRequests, setOutgoingRequests] = useState<RoomJoinRequest[]>([]);
   const [loungeSeg, setLoungeSeg] = useState<'members' | 'prod' | 'chat'>('members');
   const [hideAllRanks, setHideAllRanks] = useState(false);
+  const [dbRoomMembers, setDbRoomMembers] = useState<RoomMember[]>([]);
   const [livePeers, setLivePeers] = useState<RoomPresencePayload[]>([]);
   const [chatMsgs, setChatMsgs] = useState<ChatMessage[]>([]);
   const [friends, setFriends] = useState<FriendItem[]>([]);
@@ -603,11 +608,18 @@ export function FocuzzzApp() {
     if (!supaUser || auth !== 'app' || !activeRoom) {
       realtimeRef.current?.unsubscribe();
       realtimeRef.current = null;
+      setDbRoomMembers([]);
       setLivePeers([]);
       loggedRoomJoinRef.current = null;
       return;
     }
 
+    // Persist membership in `room_members` (if open) and load all persisted room members + 180d chat
+    const refreshRoomMembers = () => {
+      loadRoomMembersFromDb(activeRoom.id, supaUser.id).then(setDbRoomMembers);
+    };
+    joinRoomMembership(supaUser, activeRoom.id).then(refreshRoomMembers);
+    const unsubMembers = subscribeRoomMembersChanges(activeRoom.id, refreshRoomMembers);
     loadRoomMessages180d(activeRoom.id).then(setChatMsgs);
 
     const myName = userName || supaUser.email?.split('@')[0] || TXT[lang].you;
@@ -659,6 +671,7 @@ export function FocuzzzApp() {
 
     realtimeRef.current = sub;
     return () => {
+      unsubMembers();
       sub.unsubscribe();
       realtimeRef.current = null;
     };
@@ -1051,8 +1064,11 @@ export function FocuzzzApp() {
   }, [auth, lang, keepAwake]);
 
   const roomMembers: RoomMember[] = useMemo(
-    () => presenceToRoomMembers(livePeers, supaUser?.id || null),
-    [livePeers, supaUser]
+    () =>
+      dbRoomMembers.length > 0
+        ? mergeRoomMembers(dbRoomMembers, livePeers, supaUser?.id || null)
+        : presenceToRoomMembers(livePeers, supaUser?.id || null),
+    [dbRoomMembers, livePeers, supaUser]
   );
 
   const activeTask = activeTaskId ? tasks.find((t) => t.id === activeTaskId) || null : null;
