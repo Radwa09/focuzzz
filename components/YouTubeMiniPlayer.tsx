@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { LangKey, VideoWatchProgress } from '@/types/focuzzz';
 
 export interface MiniPlayerLesson {
   videoId: string;
@@ -27,9 +28,9 @@ declare global {
         }
       ) => YTPlayerInstance;
       PlayerState?: {
+        ENDED: number;
         PLAYING: number;
         PAUSED: number;
-        ENDED: number;
       };
     };
     onYouTubeIframeAPIReady?: () => void;
@@ -40,7 +41,18 @@ interface YTPlayerInstance {
   playVideo?: () => void;
   pauseVideo?: () => void;
   getPlayerState?: () => number;
+  getCurrentTime?: () => number;
+  getDuration?: () => number;
   destroy?: () => void;
+}
+
+export function fmtVideoTime(sec: number): string {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
 }
 
 let ytApiPromise: Promise<void> | null = null;
@@ -70,7 +82,6 @@ function loadYouTubeIframeAPI(): Promise<void> {
       document.head.appendChild(tag);
     }
 
-    // Safety fallback if YT already finished loading before callback attached
     const poll = setInterval(() => {
       if (window.YT && typeof window.YT.Player === 'function') {
         clearInterval(poll);
@@ -86,21 +97,31 @@ function loadYouTubeIframeAPI(): Promise<void> {
   return ytApiPromise;
 }
 
+const HOLD_EXIT_MS = 3000;
+
 export function YouTubeMiniPlayer({
+  lang = 'en',
   lesson,
   prominent = false,
   compact = false,
   timerRunning = false,
+  progress,
   labels,
   modeToggleLabel,
   onToggleViewMode,
   onVideoPlay,
+  onVideoPause,
+  onVideoEnd,
+  onVideoProgress,
+  onWarnUnfinishedExit,
   onClose,
 }: {
+  lang?: LangKey;
   lesson: MiniPlayerLesson;
   prominent?: boolean;
   compact?: boolean;
   timerRunning?: boolean;
+  progress?: VideoWatchProgress;
   labels: {
     miniPlayerTitle: string;
     collapsePlayer: string;
@@ -110,31 +131,128 @@ export function YouTubeMiniPlayer({
   modeToggleLabel?: string;
   onToggleViewMode?: () => void;
   onVideoPlay?: (lesson: MiniPlayerLesson) => void;
+  onVideoPause?: (lesson: MiniPlayerLesson) => void;
+  onVideoEnd?: (lesson: MiniPlayerLesson) => void;
+  onVideoProgress?: (lesson: MiniPlayerLesson, watchedSec: number, durationSec: number, completed: boolean) => void;
+  onWarnUnfinishedExit?: (lesson: MiniPlayerLesson, percent: number) => void;
   onClose: () => void;
 }) {
   const isPlaylist = lesson.videoId.startsWith('list:');
   const [activated, setActivated] = useState(isPlaylist);
   const [apiFailed, setApiFailed] = useState(false);
+  const [showHoldGuard, setShowHoldGuard] = useState(false);
+  const [holdPct, setHoldPct] = useState(0);
+
   const hostElRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayerInstance | null>(null);
+  const playerReadyRef = useRef(false);
   const lastPlayerStateRef = useRef<number>(-1);
+  const syncLockUntilRef = useRef<number>(0);
+  const prevTimerRunningRef = useRef<boolean>(timerRunning);
+  const holdTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const holdStartRef = useRef<number>(0);
+
   const onVideoPlayRef = useRef(onVideoPlay);
   onVideoPlayRef.current = onVideoPlay;
+  const onVideoPauseRef = useRef(onVideoPause);
+  onVideoPauseRef.current = onVideoPause;
+  const onVideoEndRef = useRef(onVideoEnd);
+  onVideoEndRef.current = onVideoEnd;
+  const onVideoProgressRef = useRef(onVideoProgress);
+  onVideoProgressRef.current = onVideoProgress;
   const lessonRef = useRef(lesson);
   lessonRef.current = lesson;
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
 
-  // Reset facade when switching to a different lesson video
+  const isCompleted = Boolean(progress?.completed || (progress?.percent ?? 0) >= 90);
+  const watchPct = Math.min(100, Math.max(0, progress?.percent ?? 0));
+
+  // Reset facade & hold guard when switching to a different lesson video
   useEffect(() => {
     setActivated(lesson.videoId.startsWith('list:'));
     setApiFailed(false);
+    setShowHoldGuard(false);
+    setHoldPct(0);
     lastPlayerStateRef.current = -1;
+    playerReadyRef.current = false;
   }, [lesson.videoId]);
+
+  // Clear hold guard automatically once the video reaches completion
+  useEffect(() => {
+    if (isCompleted) {
+      setShowHoldGuard(false);
+      setHoldPct(0);
+    }
+  }, [isCompleted]);
+
+  // Timer -> Video sync (with 750ms loop-prevention lock)
+  useEffect(() => {
+    const prev = prevTimerRunningRef.current;
+    prevTimerRunningRef.current = timerRunning;
+    if (prev === timerRunning) return;
+
+    if (timerRunning) {
+      if (!activated) {
+        syncLockUntilRef.current = Date.now() + 900;
+        setActivated(true);
+        return;
+      }
+      if (playerReadyRef.current && playerRef.current) {
+        try {
+          const st = playerRef.current.getPlayerState?.();
+          if (st !== 1) {
+            syncLockUntilRef.current = Date.now() + 800;
+            lastPlayerStateRef.current = 1;
+            playerRef.current.playVideo?.();
+          }
+        } catch {
+          // ignore
+        }
+      }
+    } else if (activated && playerReadyRef.current && playerRef.current) {
+      try {
+        const st = playerRef.current.getPlayerState?.();
+        if (st === 1 || st === 3) {
+          syncLockUntilRef.current = Date.now() + 800;
+          lastPlayerStateRef.current = 2;
+          playerRef.current.pauseVideo?.();
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }, [timerRunning, activated]);
 
   // Mount official YouTube IFrame Player API (`YT.Player`) once activated
   useEffect(() => {
     if (!activated || apiFailed) return;
     let cancelled = false;
     let pollId: ReturnType<typeof setInterval> | null = null;
+    let lastReportedSec = -1;
+
+    const handlePlayerStateTransition = (st: number) => {
+      const prev = lastPlayerStateRef.current;
+      lastPlayerStateRef.current = st;
+      if (Date.now() < syncLockUntilRef.current) return;
+
+      if (st === 1 && prev !== 1) {
+        syncLockUntilRef.current = Date.now() + 650;
+        onVideoPlayRef.current?.(lessonRef.current);
+      } else if (st === 2 && prev === 1) {
+        syncLockUntilRef.current = Date.now() + 650;
+        onVideoPauseRef.current?.(lessonRef.current);
+      } else if (st === 0 && prev !== 0) {
+        syncLockUntilRef.current = Date.now() + 650;
+        const dur = playerRef.current?.getDuration?.() || progressRef.current?.durationSec || 0;
+        if (dur > 0) {
+          onVideoProgressRef.current?.(lessonRef.current, dur, dur, true);
+        } else {
+          onVideoProgressRef.current?.(lessonRef.current, 1, 1, true);
+        }
+        onVideoEndRef.current?.(lessonRef.current);
+      }
+    };
 
     loadYouTubeIframeAPI().then(() => {
       if (cancelled) return;
@@ -145,12 +263,16 @@ export function YouTubeMiniPlayer({
         return;
       }
 
-      // Create a fresh mount node inside host so React never conflicts with YT replacing the element
       host.innerHTML = '';
       const mountNode = document.createElement('div');
       mountNode.style.width = '100%';
       mountNode.style.height = '100%';
       host.appendChild(mountNode);
+
+      const savedStart = progressRef.current?.watchedSec || 0;
+      const savedDur = progressRef.current?.durationSec || 0;
+      const resumeStartSec =
+        savedStart > 5 && (savedDur <= 0 || savedStart < savedDur - 8) ? Math.floor(savedStart) : 0;
 
       const playerVars: Record<string, string | number> = {
         autoplay: isPlaylist ? 0 : 1,
@@ -158,9 +280,9 @@ export function YouTubeMiniPlayer({
         modestbranding: 1,
         playsinline: 1,
         enablejsapi: 1,
+        ...(resumeStartSec > 0 ? { start: resumeStartSec } : {}),
       };
-      // Only pass `origin` on real remote HTTPS hosts; omit on Capacitor `https://localhost` / `capacitor://`
-      // so Android WebView never rejects YouTube postMessage events due to origin mismatch.
+      // Omit `origin` on localhost/Capacitor so Android WebView never rejects postMessage
       if (
         typeof window !== 'undefined' &&
         window.location?.origin?.startsWith('https://') &&
@@ -182,27 +304,36 @@ export function YouTubeMiniPlayer({
           height: '100%',
           playerVars,
           events: {
-            onStateChange: (e) => {
-              const prev = lastPlayerStateRef.current;
-              lastPlayerStateRef.current = e.data;
-              // YT.PlayerState.PLAYING === 1
-              if (e.data === 1 && prev !== 1) {
-                onVideoPlayRef.current?.(lessonRef.current);
+            onReady: (e) => {
+              playerReadyRef.current = true;
+              const dur = e.target.getDuration?.() || 0;
+              const cur = e.target.getCurrentTime?.() || resumeStartSec || 0;
+              if (dur > 0) {
+                const pct = Math.min(100, Math.round((cur / dur) * 100));
+                onVideoProgressRef.current?.(lessonRef.current, cur, dur, pct >= 90);
               }
+            },
+            onStateChange: (e) => {
+              handlePlayerStateTransition(e.data);
             },
           },
         });
 
-        // Backup state-transition watcher for Android WebView in case onStateChange is throttled
+        // 1-second poller for real watch progress (`getCurrentTime`/`getDuration`) + Android WebView state sync
         pollId = setInterval(() => {
           try {
-            const st = playerRef.current?.getPlayerState?.();
-            if (typeof st === 'number') {
-              const prev = lastPlayerStateRef.current;
-              lastPlayerStateRef.current = st;
-              if (st === 1 && prev !== 1) {
-                onVideoPlayRef.current?.(lessonRef.current);
-              }
+            const p = playerRef.current;
+            if (!p) return;
+            const st = p.getPlayerState?.();
+            if (typeof st === 'number' && st !== lastPlayerStateRef.current) {
+              handlePlayerStateTransition(st);
+            }
+            const dur = p.getDuration?.() || 0;
+            const cur = p.getCurrentTime?.() || 0;
+            if (dur > 0 && Math.floor(cur) !== lastReportedSec) {
+              lastReportedSec = Math.floor(cur);
+              const pct = Math.min(100, Math.round((cur / dur) * 100));
+              onVideoProgressRef.current?.(lessonRef.current, cur, dur, pct >= 90 || st === 0);
             }
           } catch {
             // ignore
@@ -215,6 +346,7 @@ export function YouTubeMiniPlayer({
 
     return () => {
       cancelled = true;
+      playerReadyRef.current = false;
       if (pollId) clearInterval(pollId);
       try {
         playerRef.current?.pauseVideo?.();
@@ -226,21 +358,63 @@ export function YouTubeMiniPlayer({
     };
   }, [activated, apiFailed, isPlaylist, lesson.videoId]);
 
+  const stopHoldExit = () => {
+    if (holdTimerRef.current) {
+      clearInterval(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    setHoldPct(0);
+  };
+
+  useEffect(() => {
+    return () => stopHoldExit();
+  }, []);
+
+  const performClose = () => {
+    stopHoldExit();
+    try {
+      playerRef.current?.pauseVideo?.();
+      playerRef.current?.destroy?.();
+    } catch {
+      // ignore
+    }
+    onClose();
+  };
+
+  const handleCloseTap = () => {
+    if (isCompleted) {
+      performClose();
+      return;
+    }
+    setShowHoldGuard(true);
+    onWarnUnfinishedExit?.(lesson, watchPct);
+  };
+
+  const startHoldExit = () => {
+    stopHoldExit();
+    holdStartRef.current = Date.now();
+    holdTimerRef.current = setInterval(() => {
+      const elapsed = Date.now() - holdStartRef.current;
+      const pct = Math.min(100, Math.round((elapsed / HOLD_EXIT_MS) * 100));
+      setHoldPct(pct);
+      if (elapsed >= HOLD_EXIT_MS) {
+        performClose();
+      }
+    }, 50);
+  };
+
   const handleFacadePlay = () => {
-    // 1. Immediately start/resume the Focus timer on the user's Play tap (100% reliable on Web + Android WebView)
+    syncLockUntilRef.current = Date.now() + 900;
     onVideoPlayRef.current?.(lessonRef.current);
-    // 2. Mount YT.Player with autoplay=1 inside the user gesture
     setActivated(true);
   };
 
   const fallbackSrc = isPlaylist
-    ? `https://www.youtube-nocookie.com/embed/videoseries?list=${lesson.videoId.slice(5)}&rel=0&playsinline=1&autoplay=1`
-    : `https://www.youtube-nocookie.com/embed/${lesson.videoId}?rel=0&modestbranding=1&playsinline=1&autoplay=1`;
+    ? `https://www.youtube.com/embed/videoseries?list=${lesson.videoId.slice(5)}&rel=0&playsinline=1&autoplay=1`
+    : `https://www.youtube.com/embed/${lesson.videoId}?rel=0&modestbranding=1&playsinline=1&autoplay=1`;
 
   const thumbUrl = !isPlaylist ? `https://i.ytimg.com/vi/${lesson.videoId}/hqdefault.jpg` : '';
 
-  // NOTE: Intentionally avoid `backdrop-filter` and CSS `transform` on this wrapper
-  // so Android WebView NEVER drops the hardware-accelerated video surface.
   return (
     <div
       id="yt-mini-player"
@@ -299,28 +473,70 @@ export function YouTubeMiniPlayer({
           </a>
           <button
             type="button"
-            onClick={() => {
-              try {
-                playerRef.current?.pauseVideo?.();
-                playerRef.current?.destroy?.();
-              } catch {
-                // ignore
-              }
-              onClose();
-            }}
+            id="yt-close-btn"
+            onClick={handleCloseTap}
             aria-label="Close mini-player"
             className="press w-7 h-7 rounded-lg text-xs cursor-pointer"
-            style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--muted)' }}
+            style={{
+              background: showHoldGuard ? 'rgba(244,63,94,0.18)' : 'var(--bg)',
+              border: `1px solid ${showHoldGuard ? '#FDA4AF' : 'var(--line)'}`,
+              color: showHoldGuard ? '#FDA4AF' : 'var(--muted)',
+            }}
           >
             ✕
           </button>
         </div>
       </div>
 
-      {/* Video surface stays visible in BOTH Video-First and compact Clock Dial modes (never hidden while playing) */}
-      <div
-        className={`relative w-full bg-black ${compact && !prominent ? 'h-[168px]' : 'aspect-video'}`}
-      >
+      {/* Unfinished Video Hold-for-3-Seconds Exit Guard */}
+      {showHoldGuard && !isCompleted && (
+        <div
+          id="yt-unfinished-exit-guard"
+          className="px-3 py-2 flex items-center justify-between gap-2"
+          style={{ background: 'rgba(244,63,94,0.12)', borderBottom: '1px solid rgba(244,63,94,0.3)' }}
+        >
+          <div className="text-[10.5px] font-semibold leading-snug min-w-0" style={{ color: '#FDA4AF' }}>
+            {lang === 'ar'
+              ? `الفيديو لسه مخلصش (${watchPct}%)! اضغط مطوّلاً 3 ثواني للخروج`
+              : `Video isn't finished yet (${watchPct}%)! Hold 3s to exit`}
+          </div>
+          <button
+            type="button"
+            id="yt-hold-exit-btn"
+            onPointerDown={startHoldExit}
+            onPointerUp={stopHoldExit}
+            onPointerLeave={stopHoldExit}
+            onPointerCancel={stopHoldExit}
+            className="relative overflow-hidden h-7 px-2.5 rounded-lg text-[10.5px] font-bold shrink-0 cursor-pointer select-none"
+            style={{
+              background: 'var(--bg)',
+              border: '1px solid #FDA4AF',
+              color: '#FDA4AF',
+              touchAction: 'none',
+            }}
+          >
+            <span
+              aria-hidden="true"
+              className="absolute inset-y-0 left-0 pointer-events-none"
+              style={{
+                width: `${holdPct}%`,
+                background: 'rgba(244,63,94,0.35)',
+                transition: 'width 50ms linear',
+              }}
+            />
+            <span className="relative z-10">
+              {holdPct > 0
+                ? `${Math.ceil(((100 - holdPct) / 100) * 3)}s…`
+                : lang === 'ar'
+                  ? 'اضغط مطوّلاً 3ث'
+                  : 'Hold 3s to Exit'}
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Video surface stays visible in BOTH Video-First and compact Clock Dial modes */}
+      <div className={`relative w-full bg-black ${compact && !prominent ? 'h-[168px]' : 'aspect-video'}`}>
         {!activated ? (
           <button
             type="button"
@@ -354,7 +570,7 @@ export function YouTubeMiniPlayer({
                 className="px-3 py-1 rounded-full text-[11px] font-bold"
                 style={{ background: 'rgba(10,10,12,0.78)', color: '#FFFFFF', border: '1px solid rgba(255,255,255,0.18)' }}
               >
-                ▶ Play &amp; Auto-Start Focus
+                {lang === 'ar' ? '▶ شغّل الفيديو وابدأ التركيز' : '▶ Play & Auto-Start Focus'}
               </span>
             </div>
           </button>
@@ -368,6 +584,33 @@ export function YouTubeMiniPlayer({
         ) : (
           <div ref={hostElRef} className="absolute inset-0 w-full h-full" />
         )}
+      </div>
+
+      {/* Live Video Watch Progress Strip */}
+      <div
+        id="yt-watch-progress-strip"
+        className="px-3 py-1.5 flex items-center gap-2.5"
+        style={{ background: 'var(--surface-2)', borderTop: '1px solid var(--line)' }}
+      >
+        <div className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--bg)' }}>
+          <div
+            className="h-full rounded-full transition-all duration-500"
+            style={{
+              width: `${watchPct}%`,
+              background: 'linear-gradient(90deg, var(--a1), var(--a2))',
+            }}
+          />
+        </div>
+        <span
+          dir="ltr"
+          className="font-sans tabular-nums text-[10px] font-semibold shrink-0"
+          style={{ color: isCompleted ? 'var(--a2)' : 'var(--muted)' }}
+        >
+          {progress && progress.durationSec > 0
+            ? `${fmtVideoTime(progress.watchedSec)} / ${fmtVideoTime(progress.durationSec)} (${watchPct}%)`
+            : `${watchPct}%`}
+          {isCompleted ? ' ✓' : ''}
+        </span>
       </div>
     </div>
   );

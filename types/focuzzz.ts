@@ -100,6 +100,14 @@ export interface CommunityCourse {
   res?: string;
 }
 
+export interface VideoWatchProgress {
+  watchedSec: number;
+  durationSec: number;
+  percent: number;
+  completed: boolean;
+  updatedAt?: string;
+}
+
 export interface TaskItem {
   id: string;
   title: string;
@@ -109,6 +117,9 @@ export interface TaskItem {
   skill?: string;
   lessonId?: string;
   ytUrl?: string;
+  watchedSec?: number;
+  durationSec?: number;
+  videoCompleted?: boolean;
 }
 
 export interface RoomMember {

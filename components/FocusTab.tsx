@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { MOODS, TAGS, THEMES, TXT } from '@/data/i18n';
 import { formatTimerClock, getTimeGreeting, parseSmartDuration } from '@/lib/focusEngine';
-import { LangKey, MoodKey, RoomMember, TaskItem, ThemeKey, TimerMode } from '@/types/focuzzz';
+import { LangKey, MoodKey, RoomMember, TaskItem, ThemeKey, TimerMode, VideoWatchProgress } from '@/types/focuzzz';
 import { CafeWindowScene, StandaloneCatMascot, UserAvatar } from './MascotAndAvatars';
 import { MiniPlayerLesson, YouTubeMiniPlayer } from './YouTubeMiniPlayer';
 
@@ -50,6 +50,7 @@ export function FocusTab({
   activeSkill,
   activeLesson,
   miniPlayer,
+  videoProgressMap,
   members,
   onPickTheme,
   onOpenThemeSheet,
@@ -60,6 +61,10 @@ export function FocusTab({
   onSwitchTask,
   onWatchLesson,
   onVideoPlay,
+  onVideoPause,
+  onVideoEnd,
+  onVideoProgress,
+  onWarnUnfinishedExit,
   onCloseMiniPlayer,
   onSelectMode,
   onToggleRun,
@@ -93,6 +98,7 @@ export function FocusTab({
   activeSkill: string | null;
   activeLesson: MiniPlayerLesson | null;
   miniPlayer: MiniPlayerLesson | null;
+  videoProgressMap: Record<string, VideoWatchProgress>;
   members: RoomMember[];
   onPickTheme: (t: ThemeKey) => void;
   onOpenThemeSheet: () => void;
@@ -103,6 +109,10 @@ export function FocusTab({
   onSwitchTask: () => void;
   onWatchLesson: (lesson: MiniPlayerLesson) => void;
   onVideoPlay: (lesson: MiniPlayerLesson) => void;
+  onVideoPause: (lesson: MiniPlayerLesson) => void;
+  onVideoEnd: (lesson: MiniPlayerLesson) => void;
+  onVideoProgress: (lesson: MiniPlayerLesson, watchedSec: number, durationSec: number, completed: boolean) => void;
+  onWarnUnfinishedExit: (lesson: MiniPlayerLesson, percent: number) => void;
   onCloseMiniPlayer: () => void;
   onSelectMode: (m: TimerMode) => void;
   onToggleRun: () => void;
@@ -149,6 +159,11 @@ export function FocusTab({
   const hasActiveFocus = !!(activeTask || activeSkill || miniPlayer);
   const activeTitle = activeTask ? activeTask.title : activeSkill || miniPlayer?.title || '';
   const isVideoFirst = Boolean(miniPlayer && videoFirstMode);
+  const activeVideoId = miniPlayer?.videoId || activeLesson?.videoId || null;
+  const activeVideoProgress = activeVideoId ? videoProgressMap[activeVideoId] : undefined;
+  const activeVideoPct = activeVideoProgress?.percent ?? 0;
+  const activeVideoDone = Boolean(activeVideoProgress?.completed || activeVideoPct >= 90);
+  const activeVideoLocked = Boolean(activeVideoId && !activeVideoDone);
   const activeTag = activeTask ? TAGS.find((g) => g.k === activeTask.tag) || TAGS[0] : null;
   const isBreak = sessionType === 'break';
   const statusText = run ? (isBreak ? L.onBreakStatus : L.running) : stopped ? L.stopped : L.ready;
@@ -173,11 +188,23 @@ export function FocusTab({
           {canSaveSession && (
             <button
               type="button"
+              id="finish-task-btn"
+              disabled={activeVideoLocked}
               onClick={onFinishTask}
-              className="primary-btn w-full max-w-[260px] h-12 rounded-full font-fun text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+              className="primary-btn w-full max-w-[260px] h-12 rounded-full font-fun text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
-              <span>✦</span>
-              <span>{hasActiveFocus ? L.finishBtn : lang === 'ar' ? 'حفظ جلسة التركيز' : 'Save Focus Session'}</span>
+              <span>{activeVideoLocked ? '🔒' : '✦'}</span>
+              <span className="truncate px-2">
+                {activeVideoLocked
+                  ? lang === 'ar'
+                    ? `أكمل الفيديو أولاً (${activeVideoPct}%)`
+                    : `Finish video to complete (${activeVideoPct}%)`
+                  : hasActiveFocus
+                    ? L.finishBtn
+                    : lang === 'ar'
+                      ? 'حفظ جلسة التركيز'
+                      : 'Save Focus Session'}
+              </span>
             </button>
           )}
           <div className="flex items-center justify-center gap-2">
@@ -352,10 +379,12 @@ export function FocusTab({
       {/* Stable-Position In-App YouTube Mini-Player (Always visibly docked in BOTH Video-First & Clock Dial modes) */}
       {miniPlayer && (
         <YouTubeMiniPlayer
+          lang={lang}
           lesson={miniPlayer}
           prominent={isVideoFirst}
           compact={!isVideoFirst}
           timerRunning={run}
+          progress={videoProgressMap[miniPlayer.videoId]}
           labels={{
             miniPlayerTitle: L.miniPlayerTitle,
             collapsePlayer: L.collapsePlayer,
@@ -373,6 +402,10 @@ export function FocusTab({
           }
           onToggleViewMode={() => setVideoFirstMode((v) => !v)}
           onVideoPlay={onVideoPlay}
+          onVideoPause={onVideoPause}
+          onVideoEnd={onVideoEnd}
+          onVideoProgress={onVideoProgress}
+          onWarnUnfinishedExit={onWarnUnfinishedExit}
           onClose={onCloseMiniPlayer}
         />
       )}

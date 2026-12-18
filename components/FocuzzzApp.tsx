@@ -102,6 +102,7 @@ import {
   ThemeKey,
   TimerMode,
   TopBannerAlert,
+  VideoWatchProgress,
   YouTubeLesson,
 } from '@/types/focuzzz';
 import { AuthGateModal, AuthScreen } from './AuthScreen';
@@ -195,6 +196,7 @@ export function FocuzzzApp() {
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [activeSkill, setActiveSkill] = useState<string | null>(null);
   const [miniPlayer, setMiniPlayer] = useState<MiniPlayerLesson | null>(null);
+  const [videoProgressMap, setVideoProgressMap] = useState<Record<string, VideoWatchProgress>>({});
 
   // Real Study Rooms, Join Requests, Presence Members, Chat (180d) & Friends
   const [rooms, setRooms] = useState<StudyRoom[]>([]);
@@ -237,6 +239,8 @@ export function FocuzzzApp() {
   const loggedRoomJoinRef = useRef<string | null>(null);
   const runRef = useRef(run);
   const tasksRef = useRef(tasks);
+  const miniPlayerRef = useRef<MiniPlayerLesson | null>(miniPlayer);
+  const videoProgressRef = useRef<Record<string, VideoWatchProgress>>(videoProgressMap);
   const langRef = useRef<LangKey>(lang);
   const isBackgroundedRef = useRef(false);
   const autoMuteRef = useRef(privacy.autoMuteChat);
@@ -244,6 +248,8 @@ export function FocuzzzApp() {
   const muteFriendAlertsRef = useRef(privacy.muteFriendAlerts);
   runRef.current = run;
   tasksRef.current = tasks;
+  miniPlayerRef.current = miniPlayer;
+  videoProgressRef.current = videoProgressMap;
   langRef.current = lang;
   friendsRef.current = friends;
   autoMuteRef.current = privacy.autoMuteChat;
@@ -264,6 +270,13 @@ export function FocuzzzApp() {
     }
     syncFocusBlockerSession(active, endsAtMs);
   }, [run, sessionType, privacy.strictFocusLock]);
+
+  // Hydrate persisted per-user video watch progress map so watch progress survives reloads & tab switches
+  useEffect(() => {
+    const key = `video_progress_${supaUser?.id || 'guest'}`;
+    const saved = loadStore<Record<string, VideoWatchProgress>>(key, {});
+    setVideoProgressMap(saved || {});
+  }, [supaUser?.id]);
 
   const isGuest = !supaUser;
   const L = TXT[lang];
@@ -1169,6 +1182,24 @@ export function FocuzzzApp() {
         }
       }
 
+      // Gentle local notification reminder if user leaves/backgrounds app while a lesson video is unfinished
+      const activeVid = miniPlayerRef.current;
+      if (activeVid) {
+        const vp = videoProgressRef.current[activeVid.videoId];
+        const pct = vp?.percent ?? 0;
+        const done = Boolean(vp?.completed || pct >= 90);
+        if (!done) {
+          const curLang = langRef.current;
+          const title =
+            curLang === 'ar' ? 'فيديو الدرس لسه مخلصش 🐾' : "Lesson video isn't finished yet 🐾";
+          const body =
+            curLang === 'ar'
+              ? `ارجع كمّل «${activeVid.title}» (${pct}% مكتمل)`
+              : `Come back to finish “${activeVid.title}” (${pct}% watched)`;
+          dispatchFocusNotification(title, body, { tag: 'focuzzz-unfinished-video', urgent: false }).catch(() => {});
+        }
+      }
+
       // Optional Strict Focus Lock (OFF by default): only remind/log if user opted in
       if (cur.run && strictFocusLockRef.current) {
         const updated: PersistedTimerState = {
@@ -1312,6 +1343,109 @@ export function FocuzzzApp() {
     }
   };
 
+  const handleVideoPause = (_lesson: MiniPlayerLesson) => {
+    if (runRef.current) {
+      pauseActiveTimer();
+    }
+  };
+
+  const handleVideoEnd = (lesson: MiniPlayerLesson) => {
+    if (runRef.current) {
+      pauseActiveTimer();
+    }
+    showBanner({
+      type: 'task',
+      text:
+        lang === 'ar'
+          ? `✦ اكتمل فيديو «${lesson.title}»! يمكنك الآن إنهاء المهمة`
+          : `✦ Finished watching “${lesson.title}”! You can now mark the task complete`,
+    });
+  };
+
+  const handleVideoProgress = (
+    lesson: MiniPlayerLesson,
+    watchedSec: number,
+    durationSec: number,
+    completed: boolean
+  ) => {
+    const safeDur = Math.max(0, durationSec);
+    const safeWatched = Math.max(0, watchedSec);
+    const pct = safeDur > 0 ? Math.min(100, Math.round((safeWatched / safeDur) * 100)) : completed ? 100 : 0;
+    const isDone = Boolean(completed || pct >= 90);
+
+    setVideoProgressMap((prev) => {
+      const existing = prev[lesson.videoId];
+      const bestWatched = Math.max(safeWatched, existing?.watchedSec ?? 0);
+      const bestDur = safeDur || existing?.durationSec || 0;
+      const bestPct = bestDur > 0 ? Math.min(100, Math.round((bestWatched / bestDur) * 100)) : Math.max(pct, existing?.percent ?? 0);
+      const bestDone = Boolean(isDone || existing?.completed || bestPct >= 90);
+      if (
+        existing &&
+        Math.floor(existing.watchedSec) === Math.floor(bestWatched) &&
+        Math.floor(existing.durationSec) === Math.floor(bestDur) &&
+        existing.completed === bestDone
+      ) {
+        return prev;
+      }
+      const nextMap: Record<string, VideoWatchProgress> = {
+        ...prev,
+        [lesson.videoId]: {
+          watchedSec: bestWatched,
+          durationSec: bestDur,
+          percent: bestDone ? Math.max(bestPct, 90) : bestPct,
+          completed: bestDone,
+          updatedAt: new Date().toISOString(),
+        },
+      };
+      saveStore(`video_progress_${supaUser?.id || 'guest'}`, nextMap);
+      return nextMap;
+    });
+
+    setTasks((prevTasks) => {
+      let changed = false;
+      const nextTasks = prevTasks.map((t) => {
+        const linkedVid =
+          (t.lessonId ? ALL_LESSONS.find((l) => l.id === t.lessonId)?.videoId || courses.find((c) => c.id === t.lessonId)?.videoId : null) ||
+          (t.ytUrl ? extractYouTubeId(t.ytUrl) : null);
+        if (linkedVid !== lesson.videoId) return t;
+        const bestWatched = Math.max(safeWatched, t.watchedSec ?? 0);
+        const bestDur = safeDur || t.durationSec || 0;
+        const bestDone = Boolean(isDone || t.videoCompleted || (bestDur > 0 && bestWatched / bestDur >= 0.9));
+        if (
+          Math.floor(t.watchedSec ?? 0) === Math.floor(bestWatched) &&
+          Math.floor(t.durationSec ?? 0) === Math.floor(bestDur) &&
+          Boolean(t.videoCompleted) === bestDone
+        ) {
+          return t;
+        }
+        changed = true;
+        return { ...t, watchedSec: bestWatched, durationSec: bestDur, videoCompleted: bestDone };
+      });
+      if (changed) {
+        saveStore(supaUser ? `tasks_${supaUser.id}` : 'guest_tasks', nextTasks);
+      }
+      return changed ? nextTasks : prevTasks;
+    });
+  };
+
+  const handleWarnUnfinishedExit = (_lesson: MiniPlayerLesson, percent: number) => {
+    showBanner({
+      type: 'task',
+      text:
+        lang === 'ar'
+          ? `الفيديو لسه مخلصش (${percent}%)! اضغط مطوّلاً 3 ثواني للخروج`
+          : `Video isn't finished yet (${percent}%)! Hold for 3 seconds to exit.`,
+    });
+  };
+
+  const showVideoLockedHint = (percent: number) => {
+    showToast(
+      lang === 'ar'
+        ? `🔒 أكمل مشاهدة الفيديو أولاً لإنهاء المهمة (${percent}%)`
+        : `🔒 Finish watching the video first to complete (${percent}%)`
+    );
+  };
+
   const handleStartTask = (task: TaskItem) => {
     setActiveTaskId(task.id);
     setActiveSkill(null);
@@ -1320,6 +1454,16 @@ export function FocuzzzApp() {
   };
 
   const handleFinishTask = async () => {
+    const activeLessonObj = miniPlayer || resolveActiveLesson();
+    if (activeLessonObj?.videoId) {
+      const vp = videoProgressMap[activeLessonObj.videoId];
+      const pct = vp?.percent ?? 0;
+      const done = Boolean(vp?.completed || pct >= 90);
+      if (!done) {
+        showVideoLockedHint(pct);
+        return;
+      }
+    }
     const cur = timerStateRef.current;
     const snap = computeTimerSnapshot(cur, Date.now());
     const durationSeconds = Math.max(0, snap.elapsedSec);
@@ -1638,6 +1782,7 @@ export function FocuzzzApp() {
                   activeSkill={activeSkill}
                   activeLesson={resolveActiveLesson()}
                   miniPlayer={miniPlayer}
+                  videoProgressMap={videoProgressMap}
                   members={roomMembers}
                   onPickTheme={applyThemeImmediate}
                   onOpenThemeSheet={() => setThemeSheetOpen(true)}
@@ -1653,6 +1798,10 @@ export function FocuzzzApp() {
                   }}
                   onWatchLesson={handleOpenMiniPlayer}
                   onVideoPlay={handleVideoPlay}
+                  onVideoPause={handleVideoPause}
+                  onVideoEnd={handleVideoEnd}
+                  onVideoProgress={handleVideoProgress}
+                  onWarnUnfinishedExit={handleWarnUnfinishedExit}
                   onCloseMiniPlayer={() => setMiniPlayer(null)}
                   onSelectMode={(m) => {
                     resetActiveTimer(m);
@@ -1696,10 +1845,28 @@ export function FocuzzzApp() {
                   courses={courses}
                   skills={liveSkills}
                   activeTaskId={activeTaskId}
+                  videoProgressMap={videoProgressMap}
                   onSignInNow={openSignInForm}
+                  onVideoLockedHint={showVideoLockedHint}
                   onToggleDone={(id) => {
                     const target = tasks.find((t) => t.id === id);
                     if (!target) return;
+                    if (!target.done) {
+                      const linkedVid =
+                        (target.lessonId
+                          ? ALL_LESSONS.find((l) => l.id === target.lessonId)?.videoId ||
+                            courses.find((c) => c.id === target.lessonId)?.videoId
+                          : null) || (target.ytUrl ? extractYouTubeId(target.ytUrl) : null);
+                      if (linkedVid) {
+                        const vp = videoProgressMap[linkedVid];
+                        const pct = vp?.percent ?? 0;
+                        const done = Boolean(vp?.completed || target.videoCompleted || pct >= 90);
+                        if (!done) {
+                          showVideoLockedHint(pct);
+                          return;
+                        }
+                      }
+                    }
                     const updated = { ...target, done: !target.done };
                     const next = tasks.map((t) => (t.id === id ? updated : t));
                     setTasks(next);

@@ -3,10 +3,10 @@
 import React, { useState } from 'react';
 import { ALL_LESSONS, extractYouTubeId } from '@/data/courses';
 import { TAGS, TXT } from '@/data/i18n';
-import { CommunityCourse, LangKey, LiveSkill, TaskItem, TaskTagKey } from '@/types/focuzzz';
+import { CommunityCourse, LangKey, LiveSkill, TaskItem, TaskTagKey, VideoWatchProgress } from '@/types/focuzzz';
 import { StandaloneCatMascot } from './MascotAndAvatars';
 import { isValidYouTubeUrl } from '@/lib/validation';
-import { MiniPlayerLesson } from './YouTubeMiniPlayer';
+import { MiniPlayerLesson, fmtVideoTime } from './YouTubeMiniPlayer';
 
 export function TasksTab({
   lang,
@@ -15,8 +15,10 @@ export function TasksTab({
   courses,
   skills,
   activeTaskId,
+  videoProgressMap,
   onSignInNow,
   onToggleDone,
+  onVideoLockedHint,
   onDeleteTask,
   onSaveTask,
   onStartTask,
@@ -28,8 +30,10 @@ export function TasksTab({
   courses: CommunityCourse[];
   skills: LiveSkill[];
   activeTaskId: string | null;
+  videoProgressMap: Record<string, VideoWatchProgress>;
   onSignInNow: () => void;
   onToggleDone: (id: string) => void;
+  onVideoLockedHint: (percent: number) => void;
   onDeleteTask: (id: string) => void;
   onSaveTask: (task: TaskItem) => void;
   onStartTask: (task: TaskItem) => void;
@@ -291,6 +295,14 @@ setDraftYtUrl('');
           const tg = TAGS.find((g) => g.k === t.tag) || TAGS[0];
           const resolved = resolveLesson(t);
           const lesson = resolved && resolved.videoId ? resolved : null;
+          const vProg = lesson ? videoProgressMap[lesson.videoId] : undefined;
+          const watchedSec = vProg?.watchedSec ?? t.watchedSec ?? 0;
+          const durationSec = vProg?.durationSec ?? t.durationSec ?? 0;
+          const watchPct =
+            vProg?.percent ??
+            (durationSec > 0 ? Math.min(100, Math.round((watchedSec / durationSec) * 100)) : 0);
+          const videoDone = Boolean(vProg?.completed || t.videoCompleted || watchPct >= 90);
+          const isLockedByVideo = Boolean(lesson && !t.done && !videoDone);
           const isActive = activeTaskId === t.id;
           return (
             <article
@@ -301,16 +313,24 @@ setDraftYtUrl('');
               <div className="flex items-start gap-2.5">
                 <button
                   type="button"
-                  onClick={() => onToggleDone(t.id)}
-                  aria-label="Toggle done"
+                  onClick={() => {
+                    if (isLockedByVideo) {
+                      onVideoLockedHint(watchPct);
+                      return;
+                    }
+                    onToggleDone(t.id);
+                  }}
+                  aria-label={isLockedByVideo ? 'Finish video to complete' : 'Toggle done'}
+                  aria-disabled={isLockedByVideo}
                   className="press mt-0.5 w-5 h-5 rounded-full shrink-0 grid place-items-center text-[10px] font-bold cursor-pointer"
                   style={{
-                    background: t.done ? 'var(--a1)' : 'transparent',
-                    border: `1.5px solid ${t.done ? 'var(--a1)' : 'var(--line-strong)'}`,
-                    color: 'var(--on-a1)',
+                    background: t.done ? 'var(--a1)' : isLockedByVideo ? 'var(--surface-2)' : 'transparent',
+                    border: `1.5px solid ${t.done ? 'var(--a1)' : isLockedByVideo ? 'var(--line)' : 'var(--line-strong)'}`,
+                    color: t.done ? 'var(--on-a1)' : 'var(--muted)',
+                    opacity: isLockedByVideo ? 0.72 : 1,
                   }}
                 >
-                  {t.done ? '✓' : ''}
+                  {t.done ? '✓' : isLockedByVideo ? '🔒' : ''}
                 </button>
                 <div className="flex-1 min-w-0">
                   <div className={`text-[14px] font-semibold leading-snug ${t.done ? 'line-through' : ''}`}>{t.title}</div>
@@ -340,24 +360,55 @@ setDraftYtUrl('');
               </div>
 
               {lesson && (
-                <button
-                  type="button"
-                  onClick={() => onWatchLesson(lesson)}
-                  className="press mt-2.5 w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-start cursor-pointer"
-                  style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}
-                >
-                  <span className="flex items-center gap-2 min-w-0">
-                    <span className="w-5 h-5 rounded-md grid place-items-center text-[9px] shrink-0" style={{ background: 'rgba(244,63,94,0.20)', color: '#FDA4AF' }}>
-                      ▶
+                <div className="mt-2.5 flex flex-col gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onWatchLesson(lesson)}
+                    className="press w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-start cursor-pointer"
+                    style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="w-5 h-5 rounded-md grid place-items-center text-[9px] shrink-0" style={{ background: 'rgba(244,63,94,0.20)', color: '#FDA4AF' }}>
+                        ▶
+                      </span>
+                      <span className="text-[11px] font-medium truncate" style={{ color: 'var(--ink)' }}>
+                        {lesson.title}
+                      </span>
                     </span>
-                    <span className="text-[11px] font-medium truncate" style={{ color: 'var(--ink)' }}>
-                      {lesson.title}
+                    <span className="text-[10px] font-bold shrink-0" style={{ color: 'var(--a2)' }}>
+                      {L.watchLesson}
                     </span>
-                  </span>
-                  <span className="text-[10px] font-bold shrink-0" style={{ color: 'var(--a2)' }}>
-                    {L.watchLesson}
-                  </span>
-                </button>
+                  </button>
+
+                  {/* Video Watch Progress Bar + Completion Lock Hint */}
+                  <div className="px-2.5 py-1.5 rounded-xl" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-semibold">
+                      <span style={{ color: isLockedByVideo ? 'var(--muted)' : 'var(--a2)' }}>
+                        {isLockedByVideo
+                          ? lang === 'ar'
+                            ? `🔒 أكمل الفيديو لإنهاء المهمة (${watchPct}%)`
+                            : `🔒 Finish video to complete (${watchPct}%)`
+                          : lang === 'ar'
+                            ? '✓ اكتمل الفيديو — جاهز للإنهاء'
+                            : '✓ Video completed — ready to finish'}
+                      </span>
+                      <span dir="ltr" className="font-sans tabular-nums shrink-0" style={{ color: 'var(--a2)' }}>
+                        {durationSec > 0
+                          ? `${fmtVideoTime(watchedSec)} / ${fmtVideoTime(durationSec)} (${watchPct}%)`
+                          : `${watchPct}%`}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 w-full h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--bg)' }}>
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{
+                          width: `${watchPct}%`,
+                          background: 'linear-gradient(90deg, var(--a1), var(--a2))',
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
               )}
 
               <div className="flex items-center justify-end gap-2 mt-2.5 pt-2" style={{ borderTop: '1px solid var(--line)' }}>
