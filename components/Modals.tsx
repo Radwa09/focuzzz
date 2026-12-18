@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { extractYouTubeId, extractYouTubePlaylistId } from '@/data/courses';
 import { formatDurationHuman } from '@/lib/focusEngine';
 import { FriendSearchResult } from '@/lib/focuzzzBackend';
@@ -93,6 +93,8 @@ export function Modals({
   const [friendResults, setFriendResults] = useState<FriendSearchResult[]>([]);
   const [searchingFriends, setSearchingFriends] = useState(false);
   const [copied, setCopied] = useState(false);
+  const onSearchFriendsRef = useRef(onSearchFriends);
+  onSearchFriendsRef.current = onSearchFriends;
 
   useEffect(() => {
     if (!friendsModalOpen) {
@@ -108,7 +110,8 @@ export function Modals({
     let cancelled = false;
     setSearchingFriends(true);
     const id = setTimeout(() => {
-      onSearchFriends(q)
+      onSearchFriendsRef
+        .current(q)
         .then((res) => {
           if (!cancelled) setFriendResults(res);
         })
@@ -123,7 +126,7 @@ export function Modals({
       cancelled = true;
       clearTimeout(id);
     };
-  }, [friendSearch, friendsModalOpen, onSearchFriends]);
+  }, [friendSearch, friendsModalOpen]);
 
   const anyOpen =
     !!receipt || themeSheetOpen || uploadCourseOpen || friendsModalOpen || roomsModalOpen || !!openSkill;

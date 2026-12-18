@@ -658,11 +658,11 @@ export async function loadPathlyTrackAndSkills(user: User | null): Promise<{
     if (user) {
       const { data: progData } = await sb
         .from('skill_progress')
-        .select('skill_id, status, completed')
+        .select('skill_id, state')
         .eq('user_id', user.id);
       if (progData) {
         for (const p of progData as any[]) {
-          if (p.completed === true || p.status === 'completed' || p.status === 'done') {
+          if (p.state === 'done' || p.state === 'completed') {
             doneSet.add(String(p.skill_id));
           }
         }
@@ -1102,7 +1102,7 @@ export async function loadUserStudyRooms(user: User): Promise<StudyRoom[]> {
     if (hostIds.length > 0) {
       const { data: profs } = await sb
         .from('profiles')
-        .select('id, display_name, full_name, username, avatar_url')
+        .select('id, display_name, email, avatar_url')
         .in('id', hostIds);
       for (const p of (profs || []) as any[]) {
         hostMap.set(String(p.id), {
@@ -1182,7 +1182,7 @@ export async function loadRoomMembersFromDb(
 
     const { data: profs } = await sb
       .from('profiles')
-      .select('id, display_name, full_name, username, avatar_url, avatar_idx, last_seen_at')
+      .select('id, display_name, email, avatar_url, last_seen_at')
       .in('id', userIds);
 
     const profMap = new Map<string, any>();
@@ -1272,47 +1272,54 @@ export async function loadRoomJoinRequests(user: User): Promise<{
     const { data, error } = await sb
       .from('room_join_requests')
       .select('*')
-      .or(`host_id.eq.${user.id},requester_id.eq.${user.id}`)
-      .order('created_at', { ascending: false })
       .limit(100);
-    if (error || !data) return { incoming: [], outgoing: [] };
+    if (error || !data || data.length === 0) return { incoming: [], outgoing: [] };
 
     const rows = data as any[];
-    const userIds = Array.from(new Set(rows.map((r) => String(r.requester_id)).filter(Boolean)));
-    const roomIds = Array.from(new Set(rows.map((r) => String(r.room_id)).filter(Boolean)));
+    const userIds = Array.from(
+      new Set(rows.map((r) => String(r.requester_id || r.user_id || '')).filter(Boolean))
+    );
+    const roomIds = Array.from(new Set(rows.map((r) => String(r.room_id || '')).filter(Boolean)));
 
     const [profRes, roomRes] = await Promise.all([
       userIds.length > 0
-        ? sb.from('profiles').select('id, display_name, full_name, username, avatar_url').in('id', userIds)
+        ? sb.from('profiles').select('id, display_name, email, avatar_url').in('id', userIds)
         : Promise.resolve({ data: [] }),
       roomIds.length > 0
-        ? sb.from('study_rooms').select('id, name, title').in('id', roomIds)
+        ? sb.from('study_rooms').select('id, name, created_by').in('id', roomIds)
         : Promise.resolve({ data: [] }),
     ]);
 
     const profMap = new Map<string, { name: string; avatarUrl: string | null }>();
     for (const p of ((profRes.data || []) as any[])) {
       profMap.set(String(p.id), {
-        name: p.display_name || p.full_name || p.username || 'Student',
+        name: p.display_name || (p.email ? String(p.email).split('@')[0] : 'Student'),
         avatarUrl: p.avatar_url || null,
       });
     }
-    const roomMap = new Map<string, string>();
+    const roomMap = new Map<string, { name: string; hostId: string }>();
     for (const rm of ((roomRes.data || []) as any[])) {
-      roomMap.set(String(rm.id), rm.name || rm.title || 'Study Room');
+      roomMap.set(String(rm.id), {
+        name: rm.name || 'Study Room',
+        hostId: String(rm.created_by || ''),
+      });
     }
 
     const mapped: RoomJoinRequest[] = rows.map((r) => {
-      const reqProf = profMap.get(String(r.requester_id));
+      const reqUid = String(r.requester_id || r.user_id || '');
+      const rid = String(r.room_id || '');
+      const reqProf = profMap.get(reqUid);
+      const rmInfo = roomMap.get(rid);
+      const rawStatus = r.state || r.status || 'pending';
       return {
-        id: String(r.id),
-        roomId: String(r.room_id),
-        roomName: roomMap.get(String(r.room_id)) || 'Study Room',
-        requesterId: String(r.requester_id),
+        id: String(r.id || `${rid}:${reqUid}`),
+        roomId: rid,
+        roomName: rmInfo?.name || 'Study Room',
+        requesterId: reqUid,
         requesterName: reqProf?.name || 'Student',
         requesterAvatarUrl: reqProf?.avatarUrl || null,
-        hostId: String(r.host_id),
-        status: (r.status === 'accepted' || r.status === 'rejected' ? r.status : 'pending') as
+        hostId: String(r.host_id || rmInfo?.hostId || ''),
+        status: (rawStatus === 'accepted' || rawStatus === 'rejected' ? rawStatus : 'pending') as
           | 'pending'
           | 'accepted'
           | 'rejected',
@@ -1547,7 +1554,7 @@ export interface FriendLivePresence {
   startedAt?: number;
 }
 
-/** 6. Real `friendships` joined with `profiles` (accepted + incoming/outgoing requests) */
+/** 6. Real `friendships` (`user_low_id`, `user_high_id`, `requested_by`, `state`) joined with `profiles` */
 export async function loadRealFriends(user: User): Promise<FriendItem[]> {
   const sb = getSupabaseClient();
   if (!sb) return [];
@@ -1555,25 +1562,29 @@ export async function loadRealFriends(user: User): Promise<FriendItem[]> {
     const { data, error } = await sb
       .from('friendships')
       .select('*')
-      .or(`user_id.eq.${user.id},friend_id.eq.${user.id}`)
+      .or(`user_low_id.eq.${user.id},user_high_id.eq.${user.id}`)
       .limit(100);
     if (error || !data || data.length === 0) return [];
 
-    const activeRows = (data as any[]).filter(
-      (f) => f.status !== 'declined' && f.status !== 'rejected'
-    );
+    const activeRows = (data as any[]).filter((f) => {
+      const st = f.state || f.status || 'pending';
+      return st !== 'declined' && st !== 'rejected' && st !== 'blocked';
+    });
     if (activeRows.length === 0) return [];
 
     const otherIds = Array.from(
       new Set(
         activeRows
-          .map((f: any) => String(f.user_id === user.id ? f.friend_id : f.user_id))
+          .map((f: any) => String(f.user_low_id === user.id ? f.user_high_id : f.user_low_id))
           .filter((id) => id && id !== user.id)
       )
     );
     if (otherIds.length === 0) return [];
 
-    const { data: profs } = await sb.from('profiles').select('*').in('id', otherIds);
+    const { data: profs } = await sb
+      .from('profiles')
+      .select('id, display_name, email, avatar_url, last_seen_at')
+      .in('id', otherIds);
     const profMap = new Map<string, any>();
     for (const p of (profs || []) as any[]) {
       profMap.set(String(p.id), p);
@@ -1582,15 +1593,16 @@ export async function loadRealFriends(user: User): Promise<FriendItem[]> {
     const nowMs = Date.now();
     const list: FriendItem[] = [];
     for (const row of activeRows) {
-      const peerId = String(row.user_id === user.id ? row.friend_id : row.user_id);
+      const peerId = String(row.user_low_id === user.id ? row.user_high_id : row.user_low_id);
       if (!peerId || peerId === user.id) continue;
       const p = profMap.get(peerId) || {};
+      const st = row.state || row.status || 'pending';
       const friendshipStatus: FriendItem['friendshipStatus'] =
-        row.status === 'accepted'
+        st === 'accepted'
           ? 'accepted'
-          : row.friend_id === user.id
-            ? 'pending_incoming'
-            : 'pending_outgoing';
+          : row.requested_by === user.id
+            ? 'pending_outgoing'
+            : 'pending_incoming';
       const lastSeenMs = p.last_seen_at ? new Date(p.last_seen_at).getTime() : 0;
       const recentlyOnline = lastSeenMs > 0 && nowMs - lastSeenMs < 5 * 60_000;
 
@@ -1598,14 +1610,14 @@ export async function loadRealFriends(user: User): Promise<FriendItem[]> {
         id: String(row.id || peerId),
         friendshipId: row.id ? String(row.id) : undefined,
         userId: peerId,
-        name: p.display_name || p.full_name || p.username || (p.email ? String(p.email).split('@')[0] : 'Focuzzz Peer'),
-        handle: p.username ? `@${p.username}` : p.email || '',
+        name: p.display_name || (p.email ? String(p.email).split('@')[0] : 'Focuzzz Peer'),
+        handle: p.email || '',
         email: p.email || undefined,
         friendshipStatus,
         status: recentlyOnline ? 'online' : 'offline',
         sec: 0,
-        avatarUrl: p.avatar_url || p.avatar || null,
-        avatarIdx: typeof p.avatar_idx === 'number' ? p.avatar_idx : 0,
+        avatarUrl: p.avatar_url || null,
+        avatarIdx: 0,
         lastSeenAt: p.last_seen_at || undefined,
       });
     }
@@ -1628,34 +1640,23 @@ export async function searchProfilesForFriend(user: User, query: string): Promis
   if (clean.length < 2) return [];
   const like = `%${clean}%`;
 
-  const mapRows = (rows: any[]): FriendSearchResult[] =>
-    rows
-      .filter((p) => String(p.id) !== user.id)
-      .map((p) => ({
-        userId: String(p.id),
-        name: p.display_name || p.full_name || p.username || (p.email ? String(p.email).split('@')[0] : 'Focuzzz Peer'),
-        handle: p.username ? `@${p.username}` : p.email || '',
-        email: p.email || undefined,
-        avatarUrl: p.avatar_url || p.avatar || null,
-        avatarIdx: typeof p.avatar_idx === 'number' ? p.avatar_idx : 0,
-      }));
-
   try {
     const res = await sb
       .from('profiles')
-      .select('*')
-      .or(`email.ilike.${like},username.ilike.${like},display_name.ilike.${like}`)
-      .limit(8);
-    if (!res.error && res.data) return mapRows(res.data);
-
-    // Fallback if `username` column doesn't exist on `profiles`
-    const fallback = await sb
-      .from('profiles')
-      .select('*')
+      .select('id, display_name, email, avatar_url')
       .or(`email.ilike.${like},display_name.ilike.${like}`)
       .limit(8);
-    if (!fallback.error && fallback.data) return mapRows(fallback.data);
-    return [];
+    if (res.error || !res.data) return [];
+    return (res.data as any[])
+      .filter((p) => String(p.id) !== user.id)
+      .map((p) => ({
+        userId: String(p.id),
+        name: p.display_name || (p.email ? String(p.email).split('@')[0] : 'Focuzzz Peer'),
+        handle: p.email || '',
+        email: p.email || undefined,
+        avatarUrl: p.avatar_url || null,
+        avatarIdx: 0,
+      }));
   } catch {
     return [];
   }
@@ -1673,23 +1674,14 @@ export async function addFriendByHandle(
     let targetId = opts?.targetUserId?.trim() || '';
     if (!targetId) {
       const clean = query.replace(/^@/, '').replace(/[,()]/g, '').trim();
-      if (!clean) return { ok: false, error: 'Enter an email or username' };
+      if (!clean) return { ok: false, error: 'Enter an email or name' };
 
-      let foundRes = await sb
+      const foundRes = await sb
         .from('profiles')
         .select('id')
-        .or(`email.ilike.${clean},username.ilike.${clean},display_name.ilike.${clean}`)
+        .or(`email.ilike.${clean},display_name.ilike.${clean}`)
         .limit(1)
         .maybeSingle();
-
-      if (foundRes.error && (foundRes.error.code === '42703' || foundRes.error.message?.includes('username'))) {
-        foundRes = await sb
-          .from('profiles')
-          .select('id')
-          .or(`email.ilike.${clean},display_name.ilike.${clean}`)
-          .limit(1)
-          .maybeSingle();
-      }
 
       if (foundRes.error) return { ok: false, error: foundRes.error.message };
       if (!foundRes.data?.id) return { ok: false, error: 'User not found in Focuzzz' };
@@ -1700,25 +1692,25 @@ export async function addFriendByHandle(
       return { ok: false, error: 'You cannot add yourself as a friend' };
     }
 
-    // Check for existing friendship in either direction
+    // Canonical pair ordering (`user_low_id < user_high_id`) matching Pathly `public.friendships`
+    const [lowId, highId] = user.id < targetId ? [user.id, targetId] : [targetId, user.id];
+
     const { data: existing } = await sb
       .from('friendships')
-      .select('id, user_id, friend_id, status')
-      .or(
-        `and(user_id.eq.${user.id},friend_id.eq.${targetId}),and(user_id.eq.${targetId},friend_id.eq.${user.id})`
-      )
+      .select('id, user_low_id, user_high_id, requested_by, state')
+      .eq('user_low_id', lowId)
+      .eq('user_high_id', highId)
       .limit(1)
       .maybeSingle();
 
     if (existing) {
-      if (existing.status === 'accepted') {
+      if (existing.state === 'accepted') {
         return { ok: false, error: 'Already friends!' };
       }
-      if (existing.friend_id === user.id && existing.status === 'pending') {
-        // They already sent us a request — accept it immediately
+      if (existing.requested_by !== user.id && existing.state === 'pending') {
         const { error: updErr } = await sb
           .from('friendships')
-          .update({ status: 'accepted' })
+          .update({ state: 'accepted', accepted_at: new Date().toISOString() })
           .eq('id', existing.id);
         if (updErr) return { ok: false, error: updErr.message };
         return { ok: true, autoAccepted: true };
@@ -1726,9 +1718,12 @@ export async function addFriendByHandle(
       return { ok: false, error: 'Friend request already sent' };
     }
 
-    const { error: insErr } = await sb
-      .from('friendships')
-      .insert({ user_id: user.id, friend_id: targetId, status: 'pending' });
+    const { error: insErr } = await sb.from('friendships').insert({
+      user_low_id: lowId,
+      user_high_id: highId,
+      requested_by: user.id,
+      state: 'pending',
+    });
     if (insErr) return { ok: false, error: insErr.message };
     return { ok: true };
   } catch (err: any) {
@@ -1747,9 +1742,9 @@ export async function respondToFriendRequest(
     if (action === 'accept') {
       const { error } = await sb
         .from('friendships')
-        .update({ status: 'accepted' })
+        .update({ state: 'accepted', accepted_at: new Date().toISOString() })
         .eq('id', friendshipId)
-        .eq('friend_id', user.id);
+        .or(`user_low_id.eq.${user.id},user_high_id.eq.${user.id}`);
       if (error) return { ok: false, error: error.message };
       return { ok: true };
     }
@@ -1757,7 +1752,7 @@ export async function respondToFriendRequest(
       .from('friendships')
       .delete()
       .eq('id', friendshipId)
-      .or(`user_id.eq.${user.id},friend_id.eq.${user.id}`);
+      .or(`user_low_id.eq.${user.id},user_high_id.eq.${user.id}`);
     if (error) return { ok: false, error: error.message };
     return { ok: true };
   } catch (err: any) {
@@ -1782,12 +1777,12 @@ export function subscribeFriendshipsChanges(
     .channel(`focuzzz-friendships-${userId}`)
     .on(
       'postgres_changes',
-      { event: '*', schema: 'public', table: 'friendships', filter: `user_id=eq.${userId}` },
+      { event: '*', schema: 'public', table: 'friendships', filter: `user_low_id=eq.${userId}` },
       () => onChange()
     )
     .on(
       'postgres_changes',
-      { event: '*', schema: 'public', table: 'friendships', filter: `friend_id=eq.${userId}` },
+      { event: '*', schema: 'public', table: 'friendships', filter: `user_high_id=eq.${userId}` },
       () => onChange()
     )
     .subscribe();

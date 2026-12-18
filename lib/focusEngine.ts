@@ -440,15 +440,15 @@ export async function showOngoingTimerNotification(opts: {
     taskLabel.trim() || (isBreak ? (lang === 'ar' ? 'استراحة هادئة' : 'Cozy Break') : lang === 'ar' ? 'تركيز حر' : 'Free Focus');
   const title = isBreak
     ? lang === 'ar'
-      ? 'Focuzzz · استراحة هادئة'
-      : 'Focuzzz · Cozy Break'
+      ? 'استراحة لطيفة 🐾'
+      : 'Cozy Break 🐾'
     : lang === 'ar'
-      ? 'Focuzzz · جلسة تركيز'
-      : 'Focuzzz · Focus Session';
+      ? 'وقت التركيز 🐾'
+      : 'Focusing now 🐾';
   const nativeBody =
     lang === 'ar'
-      ? `${cleanLabel} · اضغط للعودة للجلسة`
-      : `${cleanLabel} · Tap to return to session`;
+      ? `${cleanLabel} · اضغط للعودة لمكتبك`
+      : `${cleanLabel} · Tap to open your desk`;
 
   let body = '';
   if (mode !== 'up' && endTimestampMs && endTimestampMs > Date.now()) {

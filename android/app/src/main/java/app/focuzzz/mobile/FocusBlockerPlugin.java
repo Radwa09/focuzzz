@@ -173,10 +173,14 @@ public class FocusBlockerPlugin extends Plugin {
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
             ? new Notification.Builder(context, TIMER_CHANNEL_ID)
             : new Notification.Builder(context);
-        Bitmap largeLogo = BitmapFactory.decodeResource(context.getResources(), R.mipmap.ic_launcher);
+        Bitmap largeLogo = BitmapFactory.decodeResource(context.getResources(), R.drawable.ic_notif_cat);
+        if (largeLogo == null) {
+            largeLogo = BitmapFactory.decodeResource(context.getResources(), R.mipmap.ic_launcher);
+        }
         builder
             .setSmallIcon(R.drawable.ic_stat_focuzzz)
             .setColor(Color.parseColor("#7C3AED"))
+            .setSubText("Focuzzz")
             .setContentTitle(title)
             .setContentText(body)
             .setContentIntent(contentIntent)
