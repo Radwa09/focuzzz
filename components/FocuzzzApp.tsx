@@ -1956,8 +1956,8 @@ export function FocuzzzApp() {
               )}
             </main>
 
-            {/* Fullscreen Immersive Deep Focus Mode (Hides all nav, headers, and distractions) */}
-            {run && (
+            {/* Fullscreen Immersive Deep Focus Mode (Disabled while a lesson video is active so the video stays visible) */}
+            {run && !miniPlayer && (
               <ImmersiveFocusOverlay
                 lang={lang}
                 theme={theme}

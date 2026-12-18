@@ -1,12 +1,88 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 export interface MiniPlayerLesson {
   videoId: string;
   title: string;
   channel: string;
   url: string;
+}
+
+declare global {
+  interface Window {
+    YT?: {
+      Player: new (
+        el: HTMLElement | string,
+        opts: {
+          host?: string;
+          videoId?: string;
+          width?: string | number;
+          height?: string | number;
+          playerVars?: Record<string, string | number>;
+          events?: {
+            onReady?: (e: { target: YTPlayerInstance }) => void;
+            onStateChange?: (e: { data: number; target: YTPlayerInstance }) => void;
+          };
+        }
+      ) => YTPlayerInstance;
+      PlayerState?: {
+        PLAYING: number;
+        PAUSED: number;
+        ENDED: number;
+      };
+    };
+    onYouTubeIframeAPIReady?: () => void;
+  }
+}
+
+interface YTPlayerInstance {
+  playVideo?: () => void;
+  pauseVideo?: () => void;
+  destroy?: () => void;
+}
+
+let ytApiPromise: Promise<void> | null = null;
+
+function loadYouTubeIframeAPI(): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve();
+  if (window.YT && typeof window.YT.Player === 'function') {
+    return Promise.resolve();
+  }
+  if (ytApiPromise) return ytApiPromise;
+
+  ytApiPromise = new Promise<void>((resolve) => {
+    const prevReady = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      try {
+        prevReady?.();
+      } catch {
+        // ignore
+      }
+      resolve();
+    };
+
+    if (!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
+      const tag = document.createElement('script');
+      tag.src = 'https://www.youtube.com/iframe_api';
+      tag.async = true;
+      document.head.appendChild(tag);
+    }
+
+    // Safety fallback if YT already finished loading before callback attached
+    const poll = setInterval(() => {
+      if (window.YT && typeof window.YT.Player === 'function') {
+        clearInterval(poll);
+        resolve();
+      }
+    }, 150);
+    setTimeout(() => {
+      clearInterval(poll);
+      resolve();
+    }, 8000);
+  });
+
+  return ytApiPromise;
 }
 
 export function YouTubeMiniPlayer({
@@ -35,84 +111,106 @@ export function YouTubeMiniPlayer({
   onVideoPlay?: (lesson: MiniPlayerLesson) => void;
   onClose: () => void;
 }) {
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const isPlaylist = lesson.videoId.startsWith('list:');
+  const [activated, setActivated] = useState(isPlaylist);
+  const [apiFailed, setApiFailed] = useState(false);
+  const hostElRef = useRef<HTMLDivElement | null>(null);
+  const playerRef = useRef<YTPlayerInstance | null>(null);
   const onVideoPlayRef = useRef(onVideoPlay);
   onVideoPlayRef.current = onVideoPlay;
   const lessonRef = useRef(lesson);
   lessonRef.current = lesson;
 
-  const originParam =
-    typeof window !== 'undefined' && window.location?.origin && window.location.origin.startsWith('http')
-      ? `&origin=${encodeURIComponent(window.location.origin)}`
-      : '';
-
-  const embedSrc = lesson.videoId.startsWith('list:')
-    ? `https://www.youtube-nocookie.com/embed/videoseries?list=${lesson.videoId.slice(5)}&rel=0&enablejsapi=1&playsinline=1${originParam}`
-    : `https://www.youtube-nocookie.com/embed/${lesson.videoId}?rel=0&modestbranding=1&enablejsapi=1&playsinline=1${originParam}`;
-
-  const pauseYouTube = () => {
-    const win = iframeRef.current?.contentWindow;
-    if (!win) return;
-    try {
-      win.postMessage(JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }), '*');
-    } catch {
-      // ignore
-    }
-  };
-
-  // Listen for YouTube IFrame API playerState === 1 (PLAYING) postMessages
+  // Reset facade when switching to a different lesson video
   useEffect(() => {
-    const handleMessage = (event: MessageEvent) => {
-      if (
-        typeof event.origin === 'string' &&
-        !event.origin.includes('youtube.com') &&
-        !event.origin.includes('youtube-nocookie.com')
-      ) {
+    setActivated(lesson.videoId.startsWith('list:'));
+    setApiFailed(false);
+  }, [lesson.videoId]);
+
+  // Mount official YouTube IFrame Player API (`YT.Player`) once activated
+  useEffect(() => {
+    if (!activated || apiFailed) return;
+    let cancelled = false;
+
+    loadYouTubeIframeAPI().then(() => {
+      if (cancelled) return;
+      const host = hostElRef.current;
+      if (!host) return;
+      if (!window.YT || typeof window.YT.Player !== 'function') {
+        setApiFailed(true);
         return;
       }
-      let payload: any = event.data;
-      if (typeof payload === 'string') {
-        try {
-          payload = JSON.parse(payload);
-        } catch {
-          return;
-        }
+
+      // Create a fresh mount node inside host so React never conflicts with YT replacing the element
+      host.innerHTML = '';
+      const mountNode = document.createElement('div');
+      mountNode.style.width = '100%';
+      mountNode.style.height = '100%';
+      host.appendChild(mountNode);
+
+      const playerVars: Record<string, string | number> = {
+        autoplay: isPlaylist ? 0 : 1,
+        rel: 0,
+        modestbranding: 1,
+        playsinline: 1,
+        enablejsapi: 1,
+      };
+      if (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {
+        playerVars.origin = window.location.origin;
       }
-      if (!payload || typeof payload !== 'object') return;
-
-      const isPlaying =
-        (payload.event === 'onStateChange' && payload.info === 1) ||
-        (payload.event === 'infoDelivery' && payload.info && payload.info.playerState === 1);
-
-      if (isPlaying) {
-        onVideoPlayRef.current?.(lessonRef.current);
+      if (isPlaylist) {
+        playerVars.listType = 'playlist';
+        playerVars.list = lesson.videoId.slice(5);
       }
-    };
 
-    window.addEventListener('message', handleMessage);
+      try {
+        playerRef.current = new window.YT.Player(mountNode, {
+          host: 'https://www.youtube-nocookie.com',
+          videoId: isPlaylist ? undefined : lesson.videoId,
+          width: '100%',
+          height: '100%',
+          playerVars,
+          events: {
+            onStateChange: (e) => {
+              // YT.PlayerState.PLAYING === 1
+              if (e.data === 1) {
+                onVideoPlayRef.current?.(lessonRef.current);
+              }
+            },
+          },
+        });
+      } catch {
+        setApiFailed(true);
+      }
+    });
+
     return () => {
-      window.removeEventListener('message', handleMessage);
-      // Cleanly pause video on unmount (e.g. tab switch or close) so audio never leaks in background
-      pauseYouTube();
+      cancelled = true;
+      try {
+        playerRef.current?.pauseVideo?.();
+        playerRef.current?.destroy?.();
+      } catch {
+        // ignore
+      }
+      playerRef.current = null;
     };
-  }, []);
+  }, [activated, apiFailed, isPlaylist, lesson.videoId]);
 
-  const registerYouTubeListeners = () => {
-    const win = iframeRef.current?.contentWindow;
-    if (!win) return;
-    try {
-      win.postMessage(JSON.stringify({ event: 'listening' }), '*');
-      win.postMessage(
-        JSON.stringify({ event: 'command', func: 'addEventListener', args: ['onStateChange'] }),
-        '*'
-      );
-    } catch {
-      // Ignore cross-origin postMessage errors
-    }
+  const handleFacadePlay = () => {
+    // 1. Immediately start/resume the Focus timer on the user's Play tap (100% reliable on Web + Android WebView)
+    onVideoPlayRef.current?.(lessonRef.current);
+    // 2. Mount YT.Player with autoplay=1 inside the user gesture
+    setActivated(true);
   };
 
+  const fallbackSrc = isPlaylist
+    ? `https://www.youtube-nocookie.com/embed/videoseries?list=${lesson.videoId.slice(5)}&rel=0&playsinline=1&autoplay=1`
+    : `https://www.youtube-nocookie.com/embed/${lesson.videoId}?rel=0&modestbranding=1&playsinline=1&autoplay=1`;
+
+  const thumbUrl = !isPlaylist ? `https://i.ytimg.com/vi/${lesson.videoId}/hqdefault.jpg` : '';
+
   // NOTE: Intentionally avoid `backdrop-filter` and CSS `transform` on this wrapper
-  // so Android WebView NEVER drops the hardware-accelerated video surface when toggling Clock Dial.
+  // so Android WebView NEVER drops the hardware-accelerated video surface.
   return (
     <div
       id="yt-mini-player"
@@ -172,7 +270,12 @@ export function YouTubeMiniPlayer({
           <button
             type="button"
             onClick={() => {
-              pauseYouTube();
+              try {
+                playerRef.current?.pauseVideo?.();
+                playerRef.current?.destroy?.();
+              } catch {
+                // ignore
+              }
               onClose();
             }}
             aria-label="Close mini-player"
@@ -186,17 +289,55 @@ export function YouTubeMiniPlayer({
 
       {/* Video surface stays visible in BOTH Video-First and compact Clock Dial modes (never hidden while playing) */}
       <div
-        className={`relative w-full bg-black ${compact && !prominent ? 'h-[158px]' : 'aspect-video'}`}
+        className={`relative w-full bg-black ${compact && !prominent ? 'h-[168px]' : 'aspect-video'}`}
       >
-        <iframe
-          ref={iframeRef}
-          onLoad={registerYouTubeListeners}
-          className="absolute inset-0 w-full h-full border-0"
-          src={embedSrc}
-          title={lesson.title}
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-          allowFullScreen
-        />
+        {!activated ? (
+          <button
+            type="button"
+            id="yt-play-facade-btn"
+            onClick={handleFacadePlay}
+            className="group relative w-full h-full p-0 border-0 bg-black cursor-pointer block overflow-hidden"
+            aria-label={`Play ${lesson.title}`}
+          >
+            {thumbUrl && (
+              <img
+                src={thumbUrl}
+                alt={lesson.title}
+                className="w-full h-full object-cover opacity-85 group-hover:opacity-95 transition-opacity"
+              />
+            )}
+            <div
+              className="absolute inset-0 flex flex-col items-center justify-center gap-2"
+              style={{ background: 'linear-gradient(180deg, rgba(10,10,12,0.18) 0%, rgba(10,10,12,0.62) 100%)' }}
+            >
+              <span
+                className="w-14 h-14 rounded-full grid place-items-center text-xl shadow-lg"
+                style={{
+                  background: 'linear-gradient(135deg, var(--a1), var(--a2))',
+                  color: 'var(--on-a1)',
+                  boxShadow: '0 0 28px var(--halo)',
+                }}
+              >
+                ▶
+              </span>
+              <span
+                className="px-3 py-1 rounded-full text-[11px] font-bold"
+                style={{ background: 'rgba(10,10,12,0.78)', color: '#FFFFFF', border: '1px solid rgba(255,255,255,0.18)' }}
+              >
+                ▶ Play &amp; Auto-Start Focus
+              </span>
+            </div>
+          </button>
+        ) : apiFailed ? (
+          <iframe
+            className="absolute inset-0 w-full h-full border-0"
+            src={fallbackSrc}
+            title={lesson.title}
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+          />
+        ) : (
+          <div ref={hostElRef} className="absolute inset-0 w-full h-full" />
+        )}
       </div>
     </div>
   );
