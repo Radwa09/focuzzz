@@ -24,6 +24,13 @@ public class FocusBlockerService extends AccessibilityService {
         String packageName = pkg.toString().trim();
         if (packageName.isEmpty()) return;
 
+        // Authoritative check: if Focuzzz MainActivity is currently resumed in the foreground,
+        // NEVER trigger BlockActivity for any WebView/YouTube/overlay window event.
+        // (getRootInActiveWindow() returns null when canRetrieveWindowContent="false".)
+        if (FocusBlockerStore.isAppInForeground(this)) {
+            return;
+        }
+
         // Ignore transient non-app overlays (toasts, popups, IMEs, volume/status overlays)
         CharSequence cls = event.getClassName();
         if (cls != null) {

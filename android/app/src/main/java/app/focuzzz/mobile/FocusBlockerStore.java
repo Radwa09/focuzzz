@@ -17,8 +17,19 @@ public final class FocusBlockerStore {
     private static final String KEY_BLOCKED_PACKAGES = "blocked_packages";
     private static final String KEY_BLOCK_ALL = "block_all";
     private static final String KEY_LANG = "app_lang";
+    private static final String KEY_APP_FOREGROUND = "app_in_foreground";
+    private static volatile boolean sAppInForeground = false;
 
     private FocusBlockerStore() {}
+
+    public static void setAppInForeground(Context context, boolean inForeground) {
+        sAppInForeground = inForeground;
+        prefs(context).edit().putBoolean(KEY_APP_FOREGROUND, inForeground).apply();
+    }
+
+    public static boolean isAppInForeground(Context context) {
+        return sAppInForeground || prefs(context).getBoolean(KEY_APP_FOREGROUND, false);
+    }
 
     private static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);

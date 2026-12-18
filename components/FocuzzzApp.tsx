@@ -5,7 +5,7 @@ import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { User } from '@supabase/supabase-js';
 import { ALL_LESSONS, extractYouTubeId } from '@/data/courses';
-import { TXT } from '@/data/i18n';
+import { THEMES, TXT } from '@/data/i18n';
 import {
   DEFAULT_DAILY_GOAL_MINUTES,
   FocusSessionRecord,
@@ -78,6 +78,7 @@ import {
   requestNotificationPermission,
   savePersistedTimer,
   scheduleSessionCompletionNotification,
+  setNotificationAccentColor,
   showOngoingTimerNotification,
 } from '@/lib/focusEngine';
 import { loadStore, saveStore } from '@/lib/storage';
@@ -137,20 +138,15 @@ export function FocuzzzApp() {
   const themeHydratedRef = useRef(false);
 
   const applyThemeImmediate = (next: ThemeKey) => {
-    const bgMap: Record<ThemeKey, string> = {
-      obsidian: '#0A0A0B',
-      cosmic: '#0B0914',
-      cafe: '#161224',
-      abyss: '#091124',
-      lavender: '#F3EEFF',
-    };
-    setTheme(next);
+    const found = THEMES.find((t) => t.k === next) || THEMES[0];
+    setTheme(found.k);
+    setNotificationAccentColor(found.sw);
     if (typeof document !== 'undefined') {
-      document.documentElement.dataset.theme = next;
-      document.documentElement.style.backgroundColor = bgMap[next] || '#0A0A0B';
-      if (document.body) document.body.style.backgroundColor = bgMap[next] || '#0A0A0B';
+      document.documentElement.dataset.theme = found.k;
+      document.documentElement.style.backgroundColor = found.bg;
+      if (document.body) document.body.style.backgroundColor = found.bg;
     }
-    saveStore('theme', next);
+    saveStore('theme', found.k);
   };
   const [tab, setTab] = useState<TabKey>('focus');
 
@@ -195,8 +191,29 @@ export function FocuzzzApp() {
 
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [activeSkill, setActiveSkill] = useState<string | null>(null);
-  const [miniPlayer, setMiniPlayer] = useState<MiniPlayerLesson | null>(null);
+  const [miniPlayer, setMiniPlayer] = useState<MiniPlayerLesson | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const raw = window.sessionStorage.getItem('focuzzz_active_miniplayer');
+      return raw ? (JSON.parse(raw) as MiniPlayerLesson) : null;
+    } catch {
+      return null;
+    }
+  });
   const [videoProgressMap, setVideoProgressMap] = useState<Record<string, VideoWatchProgress>>({});
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      if (miniPlayer) {
+        window.sessionStorage.setItem('focuzzz_active_miniplayer', JSON.stringify(miniPlayer));
+      } else {
+        window.sessionStorage.removeItem('focuzzz_active_miniplayer');
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [miniPlayer]);
 
   // Real Study Rooms, Join Requests, Presence Members, Chat (180d) & Friends
   const [rooms, setRooms] = useState<StudyRoom[]>([]);
@@ -379,14 +396,10 @@ export function FocuzzzApp() {
   // Synchronously adopt <head> script's authoritative theme + lang + persistent Guest Mode BEFORE browser paint
   useLayoutEffect(() => {
     const domTheme = document.documentElement.dataset.theme as ThemeKey | undefined;
-    if (
-      domTheme === 'obsidian' ||
-      domTheme === 'cosmic' ||
-      domTheme === 'cafe' ||
-      domTheme === 'abyss' ||
-      domTheme === 'lavender'
-    ) {
-      setTheme(domTheme);
+    const matched = THEMES.find((t) => t.k === domTheme);
+    if (matched) {
+      setTheme(matched.k);
+      setNotificationAccentColor(matched.sw);
     }
     const domLang = document.documentElement.lang as LangKey | undefined;
     const resolvedLang: LangKey =
@@ -1656,13 +1669,19 @@ export function FocuzzzApp() {
   return (
     <div className="pwa-stage">
       <div className={`pwa-shell flex flex-col ${run && tab === 'focus' ? 'sanctuary' : ''}`}>
-        {/* Top Drop-Down Dynamic Notification Banner */}
+        {/* Top Drop-Down Dynamic Notification Banner (100% theme-coordinated) */}
         {topBanner && (
           <div className="absolute top-safe-banner left-3 right-3 z-50">
             <div
               className="card-panel anim-banner px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-2.5"
-              style={{ borderColor: 'var(--a1)', boxShadow: '0 14px 40px rgba(0,0,0,0.55), 0 0 24px var(--halo)' }}
+              style={{
+                background: 'var(--surface)',
+                borderColor: 'var(--a1)',
+                color: 'var(--ink)',
+                boxShadow: '0 14px 40px rgba(0,0,0,0.45), 0 0 24px var(--halo)',
+              }}
             >
+              <span className="w-2 h-2 rounded-full shrink-0" style={{ background: 'var(--a1)' }} />
               <div className="text-xs font-semibold leading-snug flex-1">{topBanner.text}</div>
               {topBanner.type === 'friend' && topBanner.roomId && topBanner.roomName && (
                 <button
@@ -1757,8 +1776,10 @@ export function FocuzzzApp() {
                   </button>
                 </div>
               )}
-              {tab === 'focus' && (
-                <FocusTab
+              {/* Keep FocusTab mounted while a lesson video is active so switching to Pulse/Settings (e.g. to toggle Strict Focus Lock) never unmounts or exits the video */}
+              {(tab === 'focus' || miniPlayer !== null) && (
+                <div className={tab === 'focus' ? 'block' : 'hidden'}>
+                  <FocusTab
                   lang={lang}
                   theme={theme}
                   mode={mode}
@@ -1834,7 +1855,8 @@ export function FocuzzzApp() {
                       showToast(L.warmToast);
                     });
                   }}
-                />
+                  />
+                </div>
               )}
 
               {tab === 'tasks' && (
@@ -2371,14 +2393,20 @@ export function FocuzzzApp() {
           </div>
         )}
 
-        {/* Toast Pill */}
+        {/* Toast Pill (100% theme-coordinated) */}
         {toast && (
-          <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-50 pointer-events-none">
+          <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-50 pointer-events-none max-w-[90%]">
             <div
-              className="card-panel anim-up px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap"
-              style={{ borderColor: 'var(--a1)', boxShadow: '0 10px 30px rgba(0,0,0,0.5)' }}
+              className="card-panel anim-up px-4 py-2 rounded-full text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap"
+              style={{
+                background: 'var(--surface)',
+                color: 'var(--ink)',
+                borderColor: 'var(--a1)',
+                boxShadow: '0 10px 30px rgba(0,0,0,0.42), 0 0 18px var(--halo)',
+              }}
             >
-              {toast}
+              <span className="w-2 h-2 rounded-full shrink-0" style={{ background: 'var(--a1)' }} />
+              <span className="truncate">{toast}</span>
             </div>
           </div>
         )}

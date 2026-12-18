@@ -2,7 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
-/* === 5 ORGANIZED THEMES (DEFAULT: OBSIDIAN MATTE CHARCOAL & TERRACOTTA — STRICTLY NO GREEN) === */
+/* === 9 COHESIVE THEMES (8 DARK + 1 STUDY VIOLET — STRICTLY NO GREEN) === */
 :root,
 [data-theme='obsidian'] {
   --bg: #0a0a0b;
@@ -18,11 +18,39 @@
   --on-a1: #111113;
   --soft: rgba(224, 109, 83, 0.16);
   --halo: rgba(224, 109, 83, 0.28);
+  --alert-bg: rgba(224, 109, 83, 0.14);
+  --alert-border: rgba(244, 162, 97, 0.48);
+  --alert-ink: #f4a261;
   --lamp: #f4a261;
   --lamp-rgb: 244, 162, 97;
   --outer: #0a0a0b;
   --btn-shadow: 0 10px 28px rgba(224, 109, 83, 0.3);
-  --brand-zzz: #7c3aed;
+  --brand-zzz: #e06d53;
+  --clock-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+[data-theme='amoled'] {
+  --bg: #000000;
+  --bg2: #08080a;
+  --surface: #0c0c0f;
+  --surface-2: #16161b;
+  --line: rgba(255, 255, 255, 0.11);
+  --line-strong: rgba(228, 228, 231, 0.36);
+  --ink: #fafafa;
+  --muted: #8e8e98;
+  --a1: #e4e4e7;
+  --a2: #a1a1aa;
+  --on-a1: #09090b;
+  --soft: rgba(228, 228, 231, 0.14);
+  --halo: rgba(228, 228, 231, 0.22);
+  --alert-bg: rgba(228, 228, 231, 0.12);
+  --alert-border: rgba(228, 228, 231, 0.38);
+  --alert-ink: #fafafa;
+  --lamp: #e4e4e7;
+  --lamp-rgb: 228, 228, 231;
+  --outer: #000000;
+  --btn-shadow: 0 10px 26px rgba(255, 255, 255, 0.16);
+  --brand-zzz: #a1a1aa;
   --clock-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 }
 
@@ -40,6 +68,9 @@
   --on-a1: #ffffff;
   --soft: rgba(124, 58, 237, 0.12);
   --halo: rgba(124, 58, 237, 0.22);
+  --alert-bg: rgba(109, 40, 217, 0.1);
+  --alert-border: rgba(109, 40, 217, 0.38);
+  --alert-ink: #5b21b6;
   --lamp: #7c3aed;
   --lamp-rgb: 124, 58, 237;
   --outer: #e9e2ff;
@@ -51,8 +82,8 @@
 [data-theme='cosmic'] {
   --bg: #0b0914;
   --bg2: #1a1133;
-  --surface: rgba(21, 17, 36, 0.84);
-  --surface-2: rgba(34, 26, 58, 0.9);
+  --surface: rgba(21, 17, 36, 0.88);
+  --surface-2: rgba(34, 26, 58, 0.92);
   --line: rgba(167, 139, 250, 0.16);
   --line-strong: rgba(167, 139, 250, 0.44);
   --ink: #f5f2ff;
@@ -62,10 +93,14 @@
   --on-a1: #ffffff;
   --soft: rgba(139, 92, 246, 0.2);
   --halo: rgba(139, 92, 246, 0.34);
+  --alert-bg: rgba(139, 92, 246, 0.18);
+  --alert-border: rgba(192, 132, 252, 0.46);
+  --alert-ink: #e9d5ff;
   --lamp: #f5c2ff;
   --lamp-rgb: 245, 194, 255;
   --outer: #06040c;
   --btn-shadow: 0 10px 28px rgba(139, 92, 246, 0.36);
+  --brand-zzz: #a78bfa;
   --clock-font: 'Inter', 'IBM Plex Sans Arabic', sans-serif;
 }
 
@@ -83,18 +118,22 @@
   --on-a1: #231105;
   --soft: rgba(251, 146, 60, 0.18);
   --halo: rgba(251, 146, 60, 0.26);
+  --alert-bg: rgba(251, 146, 60, 0.16);
+  --alert-border: rgba(253, 186, 116, 0.48);
+  --alert-ink: #fdba74;
   --lamp: #fdba74;
   --lamp-rgb: 253, 186, 116;
   --outer: #0e0b18;
   --btn-shadow: 0 4px 0 #c25e17;
+  --brand-zzz: #fb923c;
   --clock-font: 'Fredoka', 'Baloo Bhaijaan 2', sans-serif;
 }
 
 [data-theme='abyss'] {
   --bg: #091124;
   --bg2: #102145;
-  --surface: rgba(17, 30, 58, 0.84);
-  --surface-2: rgba(25, 43, 82, 0.9);
+  --surface: rgba(17, 30, 58, 0.88);
+  --surface-2: rgba(25, 43, 82, 0.92);
   --line: rgba(125, 211, 252, 0.16);
   --line-strong: rgba(56, 189, 248, 0.44);
   --ink: #ecf7ff;
@@ -104,11 +143,90 @@
   --on-a1: #041322;
   --soft: rgba(56, 189, 248, 0.18);
   --halo: rgba(56, 189, 248, 0.3);
+  --alert-bg: rgba(56, 189, 248, 0.16);
+  --alert-border: rgba(125, 211, 252, 0.45);
+  --alert-ink: #bae6fd;
   --lamp: #7dd3fc;
   --lamp-rgb: 125, 211, 252;
   --outer: #050a16;
   --btn-shadow: 0 10px 28px rgba(56, 189, 248, 0.28);
+  --brand-zzz: #38bdf8;
   --clock-font: 'Inter', 'IBM Plex Sans Arabic', sans-serif;
+}
+
+[data-theme='espresso'] {
+  --bg: #120d0a;
+  --bg2: #211711;
+  --surface: #1b130e;
+  --surface-2: #291e16;
+  --line: rgba(245, 198, 130, 0.14);
+  --line-strong: rgba(217, 119, 6, 0.46);
+  --ink: #fdf6ec;
+  --muted: #b5a08c;
+  --a1: #d97706;
+  --a2: #f59e0b;
+  --on-a1: #160c04;
+  --soft: rgba(217, 119, 6, 0.18);
+  --halo: rgba(245, 158, 11, 0.28);
+  --alert-bg: rgba(217, 119, 6, 0.16);
+  --alert-border: rgba(245, 158, 11, 0.46);
+  --alert-ink: #fcd34d;
+  --lamp: #f59e0b;
+  --lamp-rgb: 245, 158, 11;
+  --outer: #0b0806;
+  --btn-shadow: 0 10px 28px rgba(217, 119, 6, 0.3);
+  --brand-zzz: #f59e0b;
+  --clock-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+[data-theme='slate'] {
+  --bg: #0f172a;
+  --bg2: #1e293b;
+  --surface: #162036;
+  --surface-2: #22304d;
+  --line: rgba(165, 180, 252, 0.15);
+  --line-strong: rgba(129, 140, 248, 0.46);
+  --ink: #f1f5f9;
+  --muted: #94a3b8;
+  --a1: #818cf8;
+  --a2: #a5b4fc;
+  --on-a1: #0b1024;
+  --soft: rgba(129, 140, 248, 0.18);
+  --halo: rgba(129, 140, 248, 0.3);
+  --alert-bg: rgba(129, 140, 248, 0.16);
+  --alert-border: rgba(165, 180, 252, 0.45);
+  --alert-ink: #c7d2fe;
+  --lamp: #fbbf24;
+  --lamp-rgb: 251, 191, 36;
+  --outer: #090e1c;
+  --btn-shadow: 0 10px 28px rgba(129, 140, 248, 0.3);
+  --brand-zzz: #818cf8;
+  --clock-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+[data-theme='crimson'] {
+  --bg: #130a10;
+  --bg2: #24101c;
+  --surface: #1c0f17;
+  --surface-2: #2b1724;
+  --line: rgba(251, 113, 133, 0.16);
+  --line-strong: rgba(244, 63, 94, 0.46);
+  --ink: #fff1f5;
+  --muted: #bfa0af;
+  --a1: #f43f5e;
+  --a2: #fb7185;
+  --on-a1: #ffffff;
+  --soft: rgba(244, 63, 94, 0.18);
+  --halo: rgba(244, 63, 94, 0.3);
+  --alert-bg: rgba(244, 63, 94, 0.16);
+  --alert-border: rgba(251, 113, 133, 0.48);
+  --alert-ink: #fda4af;
+  --lamp: #fb7185;
+  --lamp-rgb: 251, 113, 133;
+  --outer: #0b0509;
+  --btn-shadow: 0 10px 28px rgba(244, 63, 94, 0.32);
+  --brand-zzz: #fb7185;
+  --clock-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 }
 
 /* Sleeping/studying cat: darker violet outline + soft shadow so the cream mascot stands out on light Study Violet */

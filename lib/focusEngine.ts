@@ -14,6 +14,13 @@ const TEST_NOTIF_ID = 1003;
 const ONGOING_NOTIF_ID = 1004;
 const FRIEND_NOTIF_ID_BASE = 2100;
 const SMALL_ICON_NAME = 'ic_stat_focuzzz';
+let activeNotifAccentColor = '#7C3AED';
+
+export function setNotificationAccentColor(hex: string): void {
+  if (/^#[0-9a-fA-F]{6}$/.test(hex)) {
+    activeNotifAccentColor = hex;
+  }
+}
 
 let channelCreated = false;
 
@@ -341,7 +348,7 @@ export async function scheduleSessionCompletionNotification(
           foreground: true,
           autoCancel: true,
           smallIcon: SMALL_ICON_NAME,
-          iconColor: '#7C3AED',
+          iconColor: activeNotifAccentColor,
         },
       ],
     });
@@ -358,7 +365,7 @@ export async function scheduleSessionCompletionNotification(
             schedule: { at: new Date(fireAtMs) },
             isExactNotification: false,
             smallIcon: SMALL_ICON_NAME,
-            iconColor: '#7C3AED',
+            iconColor: activeNotifAccentColor,
           },
         ],
       });
@@ -493,7 +500,7 @@ export async function showOngoingTimerNotification(opts: {
             isExactNotification: false,
             silent: true,
             smallIcon: SMALL_ICON_NAME,
-            iconColor: '#7C3AED',
+            iconColor: activeNotifAccentColor,
           },
         ],
       });
@@ -572,7 +579,7 @@ export async function sendTestFocusNotification(lang: 'ar' | 'en'): Promise<bool
             foreground: true,
             autoCancel: true,
             smallIcon: SMALL_ICON_NAME,
-            iconColor: '#7C3AED',
+            iconColor: activeNotifAccentColor,
           },
         ],
       });
@@ -626,7 +633,7 @@ export async function dispatchFriendStudyingNotification(opts: {
             foreground: true,
             autoCancel: true,
             smallIcon: SMALL_ICON_NAME,
-            iconColor: '#7C3AED',
+            iconColor: activeNotifAccentColor,
           },
         ],
       });
@@ -666,7 +673,7 @@ export async function dispatchFocusNotification(
             foreground: true,
             autoCancel: true,
             smallIcon: SMALL_ICON_NAME,
-            iconColor: '#7C3AED',
+            iconColor: activeNotifAccentColor,
           },
         ],
       });

@@ -32,4 +32,16 @@ public class MainActivity extends BridgeActivity {
             ViewCompat.requestApplyInsets(contentView);
         }
     }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        FocusBlockerStore.setAppInForeground(this, true);
+    }
+
+    @Override
+    public void onPause() {
+        FocusBlockerStore.setAppInForeground(this, false);
+        super.onPause();
+    }
 }

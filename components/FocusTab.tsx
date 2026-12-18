@@ -351,9 +351,16 @@ export function FocusTab({
             id="theme-pill-btn"
             onClick={onOpenThemeSheet}
             className="card-panel press h-8 px-2.5 rounded-full inline-flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
-            style={{ color: 'var(--ink)' }}
+            style={{ color: 'var(--ink)', borderColor: 'var(--line-strong)', background: 'var(--surface)' }}
           >
-            <span className="w-3.5 h-3.5 rounded-full block shrink-0" style={{ background: curThemeObj.fill }} />
+            <span
+              className="w-3.5 h-3.5 rounded-full block shrink-0"
+              style={{
+                background: curThemeObj.fill,
+                boxShadow: '0 0 10px var(--halo)',
+                border: '1px solid var(--a1)',
+              }}
+            />
             <span>{L.themeBtn}</span>
           </button>
           <button

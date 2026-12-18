@@ -267,13 +267,13 @@ export function Modals({
         </div>
       )}
 
-      {/* 2. 4-Theme Gallery Bottom Sheet */}
+      {/* 2. 9-Theme Studio Bottom Sheet (8 Dark Palettes + Study Violet Light) */}
       {themeSheetOpen && (
         <div
           id="theme-studio-sheet"
           role="dialog"
           aria-modal="true"
-          className="relative z-10 w-full rounded-t-3xl p-5 pb-safe"
+          className="relative z-10 w-full rounded-t-3xl p-5 pb-safe max-h-[82%] overflow-y-auto no-scrollbar"
           style={{ background: 'var(--surface)', border: '1px solid var(--line-strong)', animation: 'sheetUp .28s ease both' }}
         >
           <div className="flex items-center justify-between gap-2">
@@ -306,11 +306,15 @@ export function Modals({
                   style={{
                     background: th.bg,
                     border: `2px solid ${on ? th.sw : isLight ? '#D8CCFF' : 'rgba(255,255,255,0.12)'}`,
+                    boxShadow: on ? `0 0 18px ${th.sw}44` : 'none',
                     color: isLight ? '#0F0A1E' : '#FAFAFA',
                   }}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="w-5 h-5 rounded-full block" style={{ background: th.fill }} />
+                    <span
+                      className="w-5 h-5 rounded-full block"
+                      style={{ background: th.fill, border: `1px solid ${th.sw}` }}
+                    />
                     {on && (
                       <span className="text-xs font-bold" style={{ color: th.sw }}>
                         ✓

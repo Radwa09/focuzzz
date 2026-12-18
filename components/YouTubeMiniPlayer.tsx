@@ -433,9 +433,9 @@ export function YouTubeMiniPlayer({
           <span
             className="w-6 h-6 rounded-lg grid place-items-center text-[10px] shrink-0"
             style={{
-              background: timerRunning ? 'var(--soft)' : 'rgba(244,63,94,0.20)',
-              color: timerRunning ? 'var(--a2)' : '#FDA4AF',
-              border: timerRunning ? '1px solid var(--a1)' : 'none',
+              background: 'var(--soft)',
+              color: 'var(--a2)',
+              border: `1px solid ${timerRunning ? 'var(--a1)' : 'var(--line-strong)'}`,
             }}
           >
             ▶
@@ -478,9 +478,9 @@ export function YouTubeMiniPlayer({
             aria-label="Close mini-player"
             className="press w-7 h-7 rounded-lg text-xs cursor-pointer"
             style={{
-              background: showHoldGuard ? 'rgba(244,63,94,0.18)' : 'var(--bg)',
-              border: `1px solid ${showHoldGuard ? '#FDA4AF' : 'var(--line)'}`,
-              color: showHoldGuard ? '#FDA4AF' : 'var(--muted)',
+              background: showHoldGuard ? 'var(--alert-bg)' : 'var(--bg)',
+              border: `1px solid ${showHoldGuard ? 'var(--alert-border)' : 'var(--line)'}`,
+              color: showHoldGuard ? 'var(--alert-ink)' : 'var(--muted)',
             }}
           >
             ✕
@@ -488,14 +488,14 @@ export function YouTubeMiniPlayer({
         </div>
       </div>
 
-      {/* Unfinished Video Hold-for-3-Seconds Exit Guard */}
+      {/* Unfinished Video Hold-for-3-Seconds Exit Guard (100% theme-coordinated) */}
       {showHoldGuard && !isCompleted && (
         <div
           id="yt-unfinished-exit-guard"
           className="px-3 py-2 flex items-center justify-between gap-2"
-          style={{ background: 'rgba(244,63,94,0.12)', borderBottom: '1px solid rgba(244,63,94,0.3)' }}
+          style={{ background: 'var(--alert-bg)', borderBottom: '1px solid var(--alert-border)' }}
         >
-          <div className="text-[10.5px] font-semibold leading-snug min-w-0" style={{ color: '#FDA4AF' }}>
+          <div className="text-[10.5px] font-semibold leading-snug min-w-0" style={{ color: 'var(--alert-ink)' }}>
             {lang === 'ar'
               ? `الفيديو لسه مخلصش (${watchPct}%)! اضغط مطوّلاً 3 ثواني للخروج`
               : `Video isn't finished yet (${watchPct}%)! Hold 3s to exit`}
@@ -510,8 +510,8 @@ export function YouTubeMiniPlayer({
             className="relative overflow-hidden h-7 px-2.5 rounded-lg text-[10.5px] font-bold shrink-0 cursor-pointer select-none"
             style={{
               background: 'var(--bg)',
-              border: '1px solid #FDA4AF',
-              color: '#FDA4AF',
+              border: '1px solid var(--alert-border)',
+              color: 'var(--alert-ink)',
               touchAction: 'none',
             }}
           >
@@ -520,7 +520,7 @@ export function YouTubeMiniPlayer({
               className="absolute inset-y-0 left-0 pointer-events-none"
               style={{
                 width: `${holdPct}%`,
-                background: 'rgba(244,63,94,0.35)',
+                background: 'var(--soft)',
                 transition: 'width 50ms linear',
               }}
             />
