@@ -663,7 +663,7 @@ export function FocusTab({
                   className="font-mono-ed text-[10px] uppercase font-medium"
                   style={{
                     color: isObsidian ? '#7A7A85' : run ? 'var(--a1)' : 'var(--muted)',
-                    letterSpacing: isObsidian ? '0.2em' : '0.08em',
+                    letterSpacing: lang === 'ar' ? '0' : isObsidian ? '0.2em' : '0.08em',
                   }}
                 >
                   {statusText}
@@ -693,7 +693,7 @@ export function FocusTab({
                   </div>
                 ) : (
                   <span className="font-mono-ed text-[10.5px] font-medium mt-2 truncate max-w-[180px]" style={{ color: 'var(--muted)' }}>
-                    {hasActiveFocus ? `• ${activeTitle}` : isCountUp ? `${L.countUp} ∞` : `${mode}m`}
+                    {hasActiveFocus ? `• ${activeTitle}` : isCountUp ? (L.countUp.includes('∞') ? L.countUp : `${L.countUp} ∞`) : `${mode}m`}
                   </span>
                 )}
               </div>

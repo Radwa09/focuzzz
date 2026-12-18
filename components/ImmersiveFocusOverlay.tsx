@@ -349,7 +349,7 @@ export function ImmersiveFocusOverlay({
               className="font-mono-ed text-[10px] uppercase font-medium mb-1.5"
               style={{
                 color: isObsidian ? '#7A7A85' : accent1,
-                letterSpacing: isObsidian ? '0.2em' : '0.12em',
+                letterSpacing: lang === 'ar' ? '0' : isObsidian ? '0.2em' : '0.12em',
               }}
             >
               {sessionType === 'break' ? L.onBreakStatus : L.running}
@@ -383,7 +383,7 @@ export function ImmersiveFocusOverlay({
                 className="mt-2 text-[11px] font-sans tabular-nums font-semibold tracking-wider"
                 style={{ color: mutedCol }}
               >
-                {isCountUp ? `${L.countUp} ∞` : `${mode}m`}
+                {isCountUp ? (L.countUp.includes('∞') ? L.countUp : `${L.countUp} ∞`) : `${mode}m`}
               </div>
             )}
           </div>
