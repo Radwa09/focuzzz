@@ -218,7 +218,22 @@ export async function signUpWithEmail(
 export async function signInWithMagicLink(email: string) {
   const sb = getSupabaseClient();
   if (!sb) return { error: 'Supabase is not configured.' };
-  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: FOCUZZZ_WEB_ORIGIN } });
+  const cleanEmail = email.trim();
+  const prefix = cleanEmail.split('@')[0] || 'Student';
+  const safeBase = prefix.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 16) || 'student';
+  const uniqueUsername = `${safeBase}_${Math.random().toString(36).slice(2, 7)}`;
+  const { error } = await sb.auth.signInWithOtp({
+    email: cleanEmail,
+    options: {
+      emailRedirectTo: FOCUZZZ_WEB_ORIGIN,
+      data: {
+        full_name: prefix,
+        display_name: prefix,
+        name: prefix,
+        username: uniqueUsername,
+      },
+    },
+  });
   return { error: error?.message ?? null };
 }
 

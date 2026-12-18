@@ -323,7 +323,10 @@ export function AuthScreen({
           required
           autoComplete="email"
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            if (errorMsg) setErrorMsg(null);
+          }}
           placeholder={L.emailPh}
           className="h-11 rounded-xl px-3.5 text-sm"
           style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
@@ -335,7 +338,10 @@ export function AuthScreen({
             required
             autoComplete={isSignup ? 'new-password' : 'current-password'}
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              if (errorMsg) setErrorMsg(null);
+            }}
             placeholder={L.passPh}
             className="w-full h-11 rounded-xl ps-3.5 pe-11 text-sm"
             style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
@@ -379,7 +385,10 @@ export function AuthScreen({
                 required
                 autoComplete="new-password"
                 value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
+                onChange={(e) => {
+                  setConfirmPassword(e.target.value);
+                  if (errorMsg) setErrorMsg(null);
+                }}
                 placeholder={lang === 'ar' ? 'تأكيد كلمة المرور' : 'Confirm password'}
                 className="w-full h-11 rounded-xl ps-3.5 pe-11 text-sm"
                 style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
