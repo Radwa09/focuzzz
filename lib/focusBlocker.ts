@@ -6,7 +6,10 @@ export interface BlockableApp {
 }
 
 export interface FocusBlockerStatus {
+  usageAccessEnabled?: boolean;
+  overlayEnabled?: boolean;
   accessibilityEnabled: boolean;
+  blockerReady?: boolean;
   sessionActive: boolean;
   blockedPackages: string[];
   blockAll: boolean;
@@ -14,6 +17,9 @@ export interface FocusBlockerStatus {
 
 interface FocusBlockerPlugin {
   getStatus(): Promise<FocusBlockerStatus>;
+  openUsageAccessSettings(): Promise<void>;
+  openOverlaySettings(): Promise<void>;
+  openAppInfoSettings(): Promise<void>;
   openAccessibilitySettings(): Promise<void>;
   getInstalledApps(): Promise<{ apps: BlockableApp[] }>;
   setBlockedApps(options: { packages: string[] }): Promise<void>;
@@ -42,6 +48,33 @@ export async function getFocusBlockerStatus(): Promise<FocusBlockerStatus | null
     return await FocusBlocker.getStatus();
   } catch {
     return null;
+  }
+}
+
+export async function openUsageAccessSettings(): Promise<void> {
+  if (!isFocusBlockerAvailable()) return;
+  try {
+    await FocusBlocker.openUsageAccessSettings();
+  } catch {
+    // ignore
+  }
+}
+
+export async function openOverlaySettings(): Promise<void> {
+  if (!isFocusBlockerAvailable()) return;
+  try {
+    await FocusBlocker.openOverlaySettings();
+  } catch {
+    // ignore
+  }
+}
+
+export async function openAppInfoSettings(): Promise<void> {
+  if (!isFocusBlockerAvailable()) return;
+  try {
+    await FocusBlocker.openAppInfoSettings();
+  } catch {
+    // ignore
   }
 }
 

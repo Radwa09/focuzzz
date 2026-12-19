@@ -19,7 +19,10 @@ import {
   getFocusBlockerStatus,
   isFocusBlockerAvailable,
   listBlockableApps,
+  openAppInfoSettings,
   openFocusBlockerSettings,
+  openOverlaySettings,
+  openUsageAccessSettings,
   saveBlockedApps,
   saveBlockAll,
 } from '@/lib/focusBlocker';
@@ -87,7 +90,10 @@ export function PulseTab({
   const [uploading, setUploading] = useState(false);
   const [notifStatus, setNotifStatus] = useState<NotifPermState>('prompt');
   const blockerAvailable = isFocusBlockerAvailable();
+  const [usageAccessEnabled, setUsageAccessEnabled] = useState<boolean>(false);
+  const [overlayEnabled, setOverlayEnabled] = useState<boolean>(false);
   const [blockerEnabled, setBlockerEnabled] = useState<boolean | null>(null);
+  const [blockerReady, setBlockerReady] = useState<boolean>(false);
   const [blockedApps, setBlockedApps] = useState<string[]>([]);
   const [blockAll, setBlockAll] = useState(false);
   const [blockableApps, setBlockableApps] = useState<BlockableApp[]>([]);
@@ -113,7 +119,13 @@ export function PulseTab({
     const refresh = () => {
       getFocusBlockerStatus().then((status) => {
         if (!status) return;
-        setBlockerEnabled(status.accessibilityEnabled);
+        const usageOk = Boolean(status.usageAccessEnabled);
+        const overlayOk = Boolean(status.overlayEnabled);
+        const a11yOk = Boolean(status.accessibilityEnabled);
+        setUsageAccessEnabled(usageOk);
+        setOverlayEnabled(overlayOk);
+        setBlockerEnabled(a11yOk);
+        setBlockerReady(Boolean(status.blockerReady ?? ((usageOk && overlayOk) || a11yOk)));
         setBlockedApps(status.blockedPackages);
         setBlockAll(!!status.blockAll);
       });
@@ -565,26 +577,107 @@ export function PulseTab({
               : 'Pick the apps that get blocked during a focus session while Strict Focus Lock is on. Blocking only runs during the session, and Focuzzz only sees which app is open — never your screen or what you type.'}
           </p>
 
-          {blockerEnabled === false && (
-            <div className="mt-3">
-              <p className="text-[11.5px] px-3 py-2 rounded-xl" style={{ background: 'var(--soft)', color: 'var(--a2)' }}>
-                {ar
-                  ? 'خطوة أخيرة: فعّل خدمة "Focuzzz Focus Lock" من إعدادات إمكانية الوصول في موبايلك.'
-                  : 'One last step: enable the "Focuzzz Focus Lock" service in your phone’s Accessibility settings.'}
-              </p>
-              <button
-                type="button"
-                onClick={openFocusBlockerSettings}
-                className="primary-btn h-10 px-4 rounded-xl text-xs font-bold cursor-pointer mt-2"
-              >
-                {ar ? 'افتح إعدادات إمكانية الوصول' : 'Open Accessibility settings'}
-              </button>
-            </div>
-          )}
-          {blockerEnabled === true && (
+          {blockerReady ? (
             <p className="text-[11.5px] mt-3 font-semibold" style={{ color: 'var(--a2)' }}>
-              {ar ? 'خدمة الحظر مفعّلة ✓' : 'Blocking service enabled ✓'}
+              {ar
+                ? 'قفل التركيز جاهز ومفعّل ✓ (يحظر التطبيقات المشتتة أثناء الجلسة فقط)'
+                : 'Focus Lock ready & enabled ✓ (blocks distractions during focus sessions only)'}
             </p>
+          ) : (
+            <div className="mt-3 flex flex-col gap-2">
+              <p className="text-[11px] px-3 py-2 rounded-xl m-0" style={{ background: 'var(--soft)', color: 'var(--a2)' }}>
+                {ar
+                  ? 'فعّل هذين الإذنين السهلين (يشتغل بدون قيود Accessibility على أندرويد 13–15):'
+                  : 'Enable these 2 simple permissions (works on Android 13–15 without Accessibility restrictions):'}
+              </p>
+
+              {/* Step 1: Usage Access */}
+              <div
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl"
+                style={{ background: 'var(--bg)', border: `1px solid ${usageAccessEnabled ? 'var(--a1)' : 'var(--line)'}` }}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-bold">
+                    {ar ? '1. صلاحية استخدام التطبيقات (Usage Access)' : '1. Usage Access'}
+                  </div>
+                  <div className="text-[10.5px]" style={{ color: usageAccessEnabled ? 'var(--a2)' : 'var(--muted)' }}>
+                    {usageAccessEnabled
+                      ? ar
+                        ? 'مفعّلة ✓'
+                        : 'Granted ✓'
+                      : ar
+                        ? 'مطلوبة لمعرفة التطبيق المفتوح أثناء التركيز'
+                        : 'Required to detect distracting apps'}
+                  </div>
+                </div>
+                {!usageAccessEnabled && (
+                  <button
+                    type="button"
+                    onClick={openUsageAccessSettings}
+                    className="primary-btn h-8 px-3 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer"
+                  >
+                    {ar ? 'تفعيل' : 'Enable'}
+                  </button>
+                )}
+              </div>
+
+              {/* Step 2: Display Over Other Apps */}
+              <div
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl"
+                style={{ background: 'var(--bg)', border: `1px solid ${overlayEnabled ? 'var(--a1)' : 'var(--line)'}` }}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-bold">
+                    {ar ? '2. الظهور فوق التطبيقات الأخرى (Overlay)' : '2. Display over other apps'}
+                  </div>
+                  <div className="text-[10.5px]" style={{ color: overlayEnabled ? 'var(--a2)' : 'var(--muted)' }}>
+                    {overlayEnabled
+                      ? ar
+                        ? 'مفعّلة ✓'
+                        : 'Granted ✓'
+                      : ar
+                        ? 'مطلوبة لإظهار شاشة التركيز فوق التطبيق المحظور'
+                        : 'Required to show the focus shield over blocked apps'}
+                  </div>
+                </div>
+                {!overlayEnabled && (
+                  <button
+                    type="button"
+                    onClick={openOverlaySettings}
+                    className="primary-btn h-8 px-3 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer"
+                  >
+                    {ar ? 'تفعيل' : 'Enable'}
+                  </button>
+                )}
+              </div>
+
+              {/* Optional Accessibility fallback + App Info shortcut */}
+              {blockerEnabled === false && (
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <span className="text-[10px]" style={{ color: 'var(--muted)' }}>
+                    {ar ? 'أو استخدم Accessibility (من معلومات التطبيق ⋮):' : 'Or use Accessibility (App Info ⋮ → Allow restricted):'}
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={openAppInfoSettings}
+                      className="press h-7 px-2 rounded-lg text-[10px] font-semibold cursor-pointer"
+                      style={{ background: 'var(--surface-2)', border: '1px solid var(--line)', color: 'var(--muted)' }}
+                    >
+                      {ar ? 'معلومات التطبيق' : 'App Info'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={openFocusBlockerSettings}
+                      className="press h-7 px-2 rounded-lg text-[10px] font-semibold cursor-pointer"
+                      style={{ background: 'var(--surface-2)', border: '1px solid var(--line)', color: 'var(--muted)' }}
+                    >
+                      {ar ? 'إمكانية الوصول' : 'Accessibility'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           )}
 
           <button

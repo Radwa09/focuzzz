@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.app.AppOpsManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -13,7 +14,9 @@ import android.app.PendingIntent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
+import android.os.Process;
 import android.provider.Settings;
 import android.text.TextUtils;
 import com.getcapacitor.JSArray;
@@ -40,14 +43,66 @@ public class FocusBlockerPlugin extends Plugin {
     @PluginMethod
     public void getStatus(PluginCall call) {
         Context context = getContext();
+        boolean usageOk = isUsageAccessEnabled(context);
+        boolean overlayOk = isOverlayEnabled(context);
+        boolean a11yOk = isAccessibilityEnabled(context);
         JSObject result = new JSObject();
-        result.put("accessibilityEnabled", isAccessibilityEnabled(context));
+        result.put("usageAccessEnabled", usageOk);
+        result.put("overlayEnabled", overlayOk);
+        result.put("accessibilityEnabled", a11yOk);
+        result.put("blockerReady", (usageOk && overlayOk) || a11yOk);
         result.put("sessionActive", FocusBlockerStore.isSessionActive(context));
         result.put("blockAll", FocusBlockerStore.isBlockAll(context));
         JSArray blocked = new JSArray();
         for (String pkg : FocusBlockerStore.getBlockedPackages(context)) blocked.put(pkg);
         result.put("blockedPackages", blocked);
         call.resolve(result);
+    }
+
+    @PluginMethod
+    public void openUsageAccessSettings(PluginCall call) {
+        Context context = getContext();
+        try {
+            Intent intent = new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS);
+            intent.setData(Uri.parse("package:" + context.getPackageName()));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(intent);
+        } catch (Exception e) {
+            Intent fallback = new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS);
+            fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(fallback);
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void openOverlaySettings(PluginCall call) {
+        Context context = getContext();
+        try {
+            Intent intent = new Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:" + context.getPackageName())
+            );
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(intent);
+        } catch (Exception e) {
+            Intent fallback = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION);
+            fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(fallback);
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void openAppInfoSettings(PluginCall call) {
+        Context context = getContext();
+        Intent intent = new Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:" + context.getPackageName())
+        );
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(intent);
+        call.resolve();
     }
 
     @PluginMethod
@@ -127,14 +182,61 @@ public class FocusBlockerPlugin extends Plugin {
 
     @PluginMethod
     public void setSessionActive(PluginCall call) {
-        Boolean active = call.getBoolean("active", false);
+        Context context = getContext();
+        boolean isActive = Boolean.TRUE.equals(call.getBoolean("active", false));
         Long endsAtMs = call.getLong("endsAtMs", 0L);
         FocusBlockerStore.setSessionActive(
-            getContext(),
-            Boolean.TRUE.equals(active),
+            context,
+            isActive,
             endsAtMs != null ? endsAtMs : 0L
         );
+        syncUsageWatcherService(context, isActive);
         call.resolve();
+    }
+
+    private void syncUsageWatcherService(Context context, boolean active) {
+        Intent serviceIntent = new Intent(context, FocusUsageWatcherService.class);
+        if (!active) {
+            try {
+                context.stopService(serviceIntent);
+            } catch (Exception ignored) {
+                // ignore
+            }
+            return;
+        }
+        if (isUsageAccessEnabled(context) && isOverlayEnabled(context)) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(serviceIntent);
+                } else {
+                    context.startService(serviceIntent);
+                }
+            } catch (Exception ignored) {
+                // Android background FGS start restriction fallback
+            }
+        }
+    }
+
+    private boolean isUsageAccessEnabled(Context context) {
+        try {
+            AppOpsManager appOps = (AppOpsManager) context.getSystemService(Context.APP_OPS_SERVICE);
+            if (appOps == null) return false;
+            int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                ? appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.getPackageName())
+                : appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.getPackageName());
+            return mode == AppOpsManager.MODE_ALLOWED;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean isOverlayEnabled(Context context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+        try {
+            return Settings.canDrawOverlays(context);
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private static final int TIMER_NOTIF_ID = 1004;
