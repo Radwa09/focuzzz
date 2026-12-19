@@ -24,6 +24,7 @@ declare global {
           events?: {
             onReady?: (e: { target: YTPlayerInstance }) => void;
             onStateChange?: (e: { data: number; target: YTPlayerInstance }) => void;
+            onError?: (e: { data: number; target: YTPlayerInstance }) => void;
           };
         }
       ) => YTPlayerInstance;
@@ -140,6 +141,7 @@ export function YouTubeMiniPlayer({
   const isPlaylist = lesson.videoId.startsWith('list:');
   const [activated, setActivated] = useState(isPlaylist);
   const [apiFailed, setApiFailed] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
   const [showHoldGuard, setShowHoldGuard] = useState(false);
   const [holdPct, setHoldPct] = useState(0);
 
@@ -149,6 +151,12 @@ export function YouTubeMiniPlayer({
   const lastPlayerStateRef = useRef<number>(-1);
   const syncLockUntilRef = useRef<number>(0);
   const prevTimerRunningRef = useRef<boolean>(timerRunning);
+  const timerRunningRef = useRef<boolean>(timerRunning);
+  timerRunningRef.current = timerRunning;
+  const bufferingPausedRef = useRef<boolean>(false);
+  const manualPauseRef = useRef<boolean>(false);
+  const lastObservedTimeRef = useRef<number>(-1);
+  const lastAdvanceAtRef = useRef<number>(0);
   const holdTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const holdStartRef = useRef<number>(0);
 
@@ -168,14 +176,19 @@ export function YouTubeMiniPlayer({
   const isCompleted = Boolean(progress?.completed || (progress?.percent ?? 0) >= 90);
   const watchPct = Math.min(100, Math.max(0, progress?.percent ?? 0));
 
-  // Reset facade & hold guard when switching to a different lesson video
+  // Reset facade, buffering state & hold guard when switching to a different lesson video
   useEffect(() => {
     setActivated(lesson.videoId.startsWith('list:'));
     setApiFailed(false);
+    setIsBuffering(false);
     setShowHoldGuard(false);
     setHoldPct(0);
     lastPlayerStateRef.current = -1;
     playerReadyRef.current = false;
+    bufferingPausedRef.current = false;
+    manualPauseRef.current = false;
+    lastObservedTimeRef.current = -1;
+    lastAdvanceAtRef.current = 0;
   }, [lesson.videoId]);
 
   // Clear hold guard automatically once the video reaches completion
@@ -186,13 +199,15 @@ export function YouTubeMiniPlayer({
     }
   }, [isCompleted]);
 
-  // Timer -> Video sync (with 750ms loop-prevention lock)
+  // Timer -> Video sync (with loop-prevention lock; never pauses video when pause was caused by buffering/stall)
   useEffect(() => {
     const prev = prevTimerRunningRef.current;
     prevTimerRunningRef.current = timerRunning;
     if (prev === timerRunning) return;
+    if (Date.now() < syncLockUntilRef.current) return;
 
     if (timerRunning) {
+      manualPauseRef.current = false;
       if (!activated) {
         syncLockUntilRef.current = Date.now() + 900;
         setActivated(true);
@@ -210,16 +225,21 @@ export function YouTubeMiniPlayer({
           // ignore
         }
       }
-    } else if (activated && playerReadyRef.current && playerRef.current) {
-      try {
-        const st = playerRef.current.getPlayerState?.();
-        if (st === 1 || st === 3) {
-          syncLockUntilRef.current = Date.now() + 800;
-          lastPlayerStateRef.current = 2;
-          playerRef.current.pauseVideo?.();
+    } else {
+      // If timer paused because of buffering/stall, leave YouTube running so it can finish buffering!
+      if (bufferingPausedRef.current) return;
+      manualPauseRef.current = true;
+      if (activated && playerReadyRef.current && playerRef.current) {
+        try {
+          const st = playerRef.current.getPlayerState?.();
+          if (st === 1 || st === 3) {
+            syncLockUntilRef.current = Date.now() + 800;
+            lastPlayerStateRef.current = 2;
+            playerRef.current.pauseVideo?.();
+          }
+        } catch {
+          // ignore
         }
-      } catch {
-        // ignore
       }
     }
   }, [timerRunning, activated]);
@@ -231,19 +251,63 @@ export function YouTubeMiniPlayer({
     let pollId: ReturnType<typeof setInterval> | null = null;
     let lastReportedSec = -1;
 
+    const pauseForBufferingOrStall = () => {
+      bufferingPausedRef.current = true;
+      setIsBuffering(true);
+      if (timerRunningRef.current) {
+        syncLockUntilRef.current = Date.now() + 750;
+        onVideoPauseRef.current?.(lessonRef.current);
+      }
+    };
+
+    const resumeFromPlayback = () => {
+      if (manualPauseRef.current) return;
+      bufferingPausedRef.current = false;
+      setIsBuffering(false);
+      if (!timerRunningRef.current) {
+        syncLockUntilRef.current = Date.now() + 750;
+        onVideoPlayRef.current?.(lessonRef.current);
+      }
+    };
+
     const handlePlayerStateTransition = (st: number) => {
       const prev = lastPlayerStateRef.current;
       lastPlayerStateRef.current = st;
+
+      // Always pause timer on BUFFERING (3), UNSTARTED (-1), CUED (5)
+      if (st === 3) {
+        pauseForBufferingOrStall();
+        return;
+      }
+      if (st === -1 || st === 5) {
+        if (timerRunningRef.current) {
+          syncLockUntilRef.current = Date.now() + 750;
+          onVideoPauseRef.current?.(lessonRef.current);
+        }
+        return;
+      }
+
       if (Date.now() < syncLockUntilRef.current) return;
 
       if (st === 1 && prev !== 1) {
-        syncLockUntilRef.current = Date.now() + 650;
-        onVideoPlayRef.current?.(lessonRef.current);
-      } else if (st === 2 && prev === 1) {
-        syncLockUntilRef.current = Date.now() + 650;
-        onVideoPauseRef.current?.(lessonRef.current);
+        manualPauseRef.current = false;
+        const cur = playerRef.current?.getCurrentTime?.() || 0;
+        lastObservedTimeRef.current = cur;
+        lastAdvanceAtRef.current = Date.now();
+        resumeFromPlayback();
+      } else if (st === 2 && prev !== 2) {
+        manualPauseRef.current = true;
+        bufferingPausedRef.current = false;
+        setIsBuffering(false);
+        if (timerRunningRef.current) {
+          syncLockUntilRef.current = Date.now() + 750;
+          onVideoPauseRef.current?.(lessonRef.current);
+        }
       } else if (st === 0 && prev !== 0) {
-        syncLockUntilRef.current = Date.now() + 650;
+        manualPauseRef.current = false;
+        bufferingPausedRef.current = false;
+        setIsBuffering(false);
+        syncLockUntilRef.current = Date.now() + 750;
         const dur = playerRef.current?.getDuration?.() || progressRef.current?.durationSec || 0;
         if (dur > 0) {
           onVideoProgressRef.current?.(lessonRef.current, dur, dur, true);
@@ -253,6 +317,13 @@ export function YouTubeMiniPlayer({
         onVideoEndRef.current?.(lessonRef.current);
       }
     };
+
+    const handleOffline = () => {
+      if (timerRunningRef.current || lastPlayerStateRef.current === 1) {
+        pauseForBufferingOrStall();
+      }
+    };
+    window.addEventListener('offline', handleOffline);
 
     loadYouTubeIframeAPI().then(() => {
       if (cancelled) return;
@@ -308,6 +379,8 @@ export function YouTubeMiniPlayer({
               playerReadyRef.current = true;
               const dur = e.target.getDuration?.() || 0;
               const cur = e.target.getCurrentTime?.() || resumeStartSec || 0;
+              lastObservedTimeRef.current = cur;
+              lastAdvanceAtRef.current = Date.now();
               if (dur > 0) {
                 const pct = Math.min(100, Math.round((cur / dur) * 100));
                 onVideoProgressRef.current?.(lessonRef.current, cur, dur, pct >= 90);
@@ -316,20 +389,41 @@ export function YouTubeMiniPlayer({
             onStateChange: (e) => {
               handlePlayerStateTransition(e.data);
             },
+            onError: () => {
+              pauseForBufferingOrStall();
+            },
           },
         });
 
-        // 1-second poller for real watch progress (`getCurrentTime`/`getDuration`) + Android WebView state sync
+        // 500ms poller: tracks real watch progress + detects playback stalls (>1.5s without advancing)
         pollId = setInterval(() => {
           try {
             const p = playerRef.current;
             if (!p) return;
+            const now = Date.now();
             const st = p.getPlayerState?.();
             if (typeof st === 'number' && st !== lastPlayerStateRef.current) {
               handlePlayerStateTransition(st);
             }
             const dur = p.getDuration?.() || 0;
             const cur = p.getCurrentTime?.() || 0;
+
+            if (st === 1) {
+              if (cur > lastObservedTimeRef.current + 0.08) {
+                lastObservedTimeRef.current = cur;
+                lastAdvanceAtRef.current = now;
+                // Playback genuinely advancing again -> recover from stall/buffering automatically
+                if (bufferingPausedRef.current && !manualPauseRef.current) {
+                  resumeFromPlayback();
+                }
+              } else if (lastAdvanceAtRef.current > 0 && now - lastAdvanceAtRef.current > 1500) {
+                // YouTube reports PLAYING but currentTime has not advanced for >1.5s (stalled on slow/dropped network)
+                if (!bufferingPausedRef.current) {
+                  pauseForBufferingOrStall();
+                }
+              }
+            }
+
             if (dur > 0 && Math.floor(cur) !== lastReportedSec) {
               lastReportedSec = Math.floor(cur);
               const pct = Math.min(100, Math.round((cur / dur) * 100));
@@ -338,7 +432,7 @@ export function YouTubeMiniPlayer({
           } catch {
             // ignore
           }
-        }, 1000);
+        }, 500);
       } catch {
         setApiFailed(true);
       }
@@ -347,6 +441,7 @@ export function YouTubeMiniPlayer({
     return () => {
       cancelled = true;
       playerReadyRef.current = false;
+      window.removeEventListener('offline', handleOffline);
       if (pollId) clearInterval(pollId);
       try {
         playerRef.current?.pauseVideo?.();
@@ -404,8 +499,9 @@ export function YouTubeMiniPlayer({
   };
 
   const handleFacadePlay = () => {
-    syncLockUntilRef.current = Date.now() + 900;
-    onVideoPlayRef.current?.(lessonRef.current);
+    manualPauseRef.current = false;
+    bufferingPausedRef.current = true;
+    setIsBuffering(true);
     setActivated(true);
   };
 
@@ -585,6 +681,31 @@ export function YouTubeMiniPlayer({
           <div ref={hostElRef} className="absolute inset-0 w-full h-full" />
         )}
       </div>
+
+      {/* Subtle Theme-Coordinated Buffering / Slow-Network Status Bar */}
+      {isBuffering && activated && (
+        <div
+          id="yt-buffering-banner"
+          className="px-3 py-1.5 flex items-center justify-between gap-2 text-[10.5px] font-semibold"
+          style={{
+            background: 'var(--alert-bg)',
+            borderTop: '1px solid var(--alert-border)',
+            color: 'var(--alert-ink)',
+          }}
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ background: 'var(--a1)', animation: 'dotBlink 1s infinite' }}
+            />
+            <span>
+              {lang === 'ar'
+                ? 'جارٍ التحميل — تم إيقاف المؤقت مؤقتًا'
+                : 'Buffering — timer paused'}
+            </span>
+          </span>
+        </div>
+      )}
 
       {/* Live Video Watch Progress Strip */}
       <div
