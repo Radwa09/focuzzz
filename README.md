@@ -1,3 +1,5 @@
+**Mobile 1.1.1** — Follow [MOBILE_RELEASE.md](MOBILE_RELEASE.md) for the shared web database, Android build and verification. The original standalone SQL setup below is for legacy installations only.
+
 <div align="center">
 
 <img src="./public/icon.svg" alt="Focuzzz Mascot" width="92" height="92" />
@@ -53,7 +55,7 @@ Most productivity timers feel sterile and isolating, while social study apps oft
 ### 5. Focus Pulse, Privacy Controls & Private Admin Monitor
 - **Analytics (`tabular-nums`):** Crisp geometric counters for `Today`, `Tasks done`, `Streak`, and a 7-day (`Sat`–`Fri`) vertical pill bar chart.
 - **Granular Privacy Controls:** Live toggles for **Broadcast Live Studying**, **Hide My Rank**, **Study Buddy Matching** (OFF by default), and **Auto-Mute Room Chat While Focusing**.
-- **Role-Gated Admin Activity Monitor:** Strictly visible only to verified admin accounts (`profiles.is_admin = true` / `NEXT_PUBLIC_ADMIN_EMAIL`), displaying registered users, `last_seen_at` active heartbeats, total focus hours, and a live chronological co-study feed (*who logged in, which room they joined, and who else was studying alongside them*).
+- **Role-Gated Admin Activity Monitor:** Visible only to admin accounts (`profiles.is_admin = true`), displaying registered users, `last_seen_at` active heartbeats, total focus hours, and a live chronological co-study feed (*who logged in, which room they joined, and who else was studying alongside them*).
 
 ---
 
@@ -135,12 +137,13 @@ Copy `.env.example` to `.env.local` and fill in your Supabase project details (n
 NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_supabase_publishable_or_anon_key
 NEXT_PUBLIC_FOCUZZZ_WEB_ORIGIN=https://focuzzz-study.vercel.app
-NEXT_PUBLIC_ADMIN_EMAIL=admin@example.com
 ```
 
 > `NEXT_PUBLIC_SUPABASE_ANON_KEY` is also supported automatically as a fallback if `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` is not set.
 
 ### 3. Apply Supabase SQL Migrations
+
+For the mobile release, first read [MOBILE_RELEASE.md](MOBILE_RELEASE.md) for the required schema, authentication callbacks and rollout checks. The optional tables alone do not provide the full application schema.
 
 Open your **Supabase Dashboard → SQL Editor** and run:
 1. [`supabase/admin_activity_migration.sql`](./supabase/admin_activity_migration.sql) — ensures `profiles` tracking columns (`email`, `display_name`, `avatar_url`, `is_admin`, `last_seen_at`), installs the `on_auth_user_created_focuzzz` trigger, creates `public.activity_logs`, enables Realtime, and applies strict RLS policies.

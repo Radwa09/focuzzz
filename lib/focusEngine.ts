@@ -49,7 +49,7 @@ export async function ensureNotificationChannel(): Promise<void> {
       name: 'Focuzzz Timer Alerts',
       description: 'Session completion alarms and focus reminders (sound & vibration)',
       importance: 5,
-      visibility: 1,
+      visibility: 0,
       vibration: true,
       lights: true,
       lightColor: '#7C3AED',
@@ -60,7 +60,7 @@ export async function ensureNotificationChannel(): Promise<void> {
       name: 'Focuzzz Active Timer',
       description: 'Silent live countdown / count-up timer in the notification shade',
       importance: 2,
-      visibility: 1,
+      visibility: 0,
       vibration: false,
       lights: false,
     });
@@ -75,7 +75,7 @@ export async function getNotificationPermissionStatus(): Promise<NotifPermState>
   if (Capacitor.isNativePlatform()) {
     try {
       const res = await LocalNotifications.checkPermissions();
-      if (res.display === 'granted') return 'granted';
+      if (res.display === 'granted') return (await LocalNotifications.areEnabled()).value ? 'granted' : 'denied';
       if (res.display === 'denied') return 'denied';
       return 'prompt';
     } catch {
@@ -294,7 +294,7 @@ export async function requestNotificationPermission(): Promise<boolean> {
     try {
       const check = await LocalNotifications.checkPermissions();
       let granted = check.display === 'granted';
-      if (!granted) {
+      if (!granted && check.display !== 'denied') {
         const req = await LocalNotifications.requestPermissions();
         granted = req.display === 'granted';
       }
@@ -323,55 +323,30 @@ export async function requestNotificationPermission(): Promise<boolean> {
  * via @capacitor/local-notifications (fires reliably even when locked/backgrounded).
  * Assumes permission was already checked/requested by caller or requests if needed.
  */
-export async function scheduleSessionCompletionNotification(
-  fireAtMs: number,
-  title: string,
-  body: string
-): Promise<void> {
-  if (typeof window === 'undefined' || fireAtMs <= Date.now()) return;
-  if (!Capacitor.isNativePlatform()) return;
+async function scheduleSessionCompletionNotification(fireAtMs: number, title: string, body: string) {
+  if (!Capacitor.isNativePlatform() || fireAtMs <= Date.now()) return false;
   try {
-    const check = await LocalNotifications.checkPermissions();
-    if (check.display !== 'granted') return;
-    await ensureNotificationChannel();
-    await LocalNotifications.cancel({ notifications: [{ id: COMPLETION_NOTIF_ID }] }).catch(() => {});
+    const exact = await LocalNotifications.checkExactNotificationSetting().catch(() => null);
     await LocalNotifications.schedule({
-      notifications: [
-        {
-          id: COMPLETION_NOTIF_ID,
-          channelId: FOCUZZZ_CHANNEL_ID,
-          title,
-          body,
-          schedule: { at: new Date(fireAtMs), allowWhileIdle: true },
-          isExactNotification: true,
-          isExactMandatory: false,
-          foreground: true,
-          autoCancel: true,
-          smallIcon: SMALL_ICON_NAME,
-          iconColor: activeNotifAccentColor,
-        },
-      ],
+      notifications: [{
+        id: COMPLETION_NOTIF_ID,
+        channelId: FOCUZZZ_CHANNEL_ID,
+        title,
+        body,
+        schedule: { at: new Date(fireAtMs), allowWhileIdle: true },
+        // Never open Android Settings in the middle of a study session.
+        isExactNotification: exact?.exact_alarm === 'granted',
+        isExactMandatory: false,
+        foreground: true,
+        autoCancel: true,
+        smallIcon: SMALL_ICON_NAME,
+        largeIcon: 'ic_notif_cat',
+        iconColor: activeNotifAccentColor,
+      }],
     });
+    return true;
   } catch {
-    // Fallback to standard schedule if exact/allowWhileIdle throws on restricted OEMs
-    try {
-      await LocalNotifications.schedule({
-        notifications: [
-          {
-            id: COMPLETION_NOTIF_ID,
-            channelId: FOCUZZZ_CHANNEL_ID,
-            title,
-            body,
-            schedule: { at: new Date(fireAtMs) },
-            isExactNotification: false,
-            smallIcon: SMALL_ICON_NAME,
-            iconColor: activeNotifAccentColor,
-          },
-        ],
-      });
-    } catch {
-      // Ignore
-    }
+    return false;
   }
 }
 
@@ -384,10 +359,6 @@ export async function cancelSessionCompletionNotification(): Promise<void> {
   }
 }
 
-/**
- * Show an immediate ongoing/active background notification ("Focuzzz • Timer Running")
- * on channel `focuzzz-timer` whenever the running timer moves to the background.
- */
 /**
  * Time-aware cozy greeting:
  * 00:00 - 04:59 -> Late night study / Good night (never "Good morning")
@@ -432,60 +403,39 @@ export function formatDurationHuman(totalSeconds: number, lang: 'ar' | 'en'): st
   return lang === 'ar' ? `${remSec} ث` : `${remSec}s`;
 }
 
-export async function showOngoingTimerNotification(opts: {
-  lang: 'ar' | 'en';
-  taskLabel: string;
-  mode: TimerMode;
-  sessionType?: 'focus' | 'break';
-  elapsedSec: number;
-  endTimestampMs: number | null;
-}): Promise<void> {
-  if (typeof window === 'undefined') return;
-  const { lang, taskLabel, mode, sessionType = 'focus', elapsedSec, endTimestampMs } = opts;
-  const isBreak = sessionType === 'break';
-  const cleanLabel =
-    taskLabel.trim() || (isBreak ? (lang === 'ar' ? 'استراحة هادئة' : 'Cozy Break') : lang === 'ar' ? 'تركيز حر' : 'Free Focus');
-  const title = isBreak
-    ? lang === 'ar'
-      ? 'استراحة لطيفة 🐾'
-      : 'Cozy Break 🐾'
-    : lang === 'ar'
-      ? 'وقت التركيز 🐾'
-      : 'Focusing now 🐾';
-  const nativeBody =
-    lang === 'ar'
-      ? `${cleanLabel} · اضغط للعودة لمكتبك`
-      : `${cleanLabel} · Tap to open your desk`;
+export function studyNotification(state: PersistedTimerState, lang: 'ar' | 'en', taskLabel: string) {
+  const ar = lang === 'ar';
+  const rest = state.sessionType === 'break';
+  const countDown = state.mode !== 'up';
+  const duration = state.mode === 'up' ? 0 : state.mode * 60000;
+  const start = (state.startTime ?? Date.now()) - state.pausedElapsedMs;
+  const baseMs = countDown ? start + (state.targetDurationMs ?? duration) : start;
+  const time = new Date(baseMs).toLocaleTimeString(ar ? 'ar-EG' : 'en', {
+    hour: 'numeric', minute: '2-digit',
+  });
+  const subtitle = countDown ? (ar ? 'المتبقي' : 'Time left') : (ar ? 'وقت التركيز' : 'Elapsed');
+  const title = rest ? (ar ? 'استراحة صغيرة ☕' : 'A little breather ☕')
+    : (ar ? 'وقت المذاكرة 🐾' : 'Study time 🐾');
+  const publicBody = countDown ? (ar ? `تنتهي الساعة ${time}` : `Ends at ${time}`)
+    : (ar ? 'كل دقيقة بتفرق' : 'Every minute counts');
+  const label = rest ? (ar ? 'خد نفس وارتاح' : 'Stretch and take a breath')
+    : taskLabel.trim().replace(/\s+/g, ' ').slice(0, 100) || (ar ? 'خطوة بخطوة' : 'One step at a time');
+  const body = `${label} · ${publicBody}`;
+  const doneTitle = rest ? (ar ? 'خلصت الاستراحة 🐾' : 'Break complete 🐾')
+    : (ar ? 'برافو، خلصت الجلسة ✨' : 'Session complete ✨');
+  const doneBody = rest ? (ar ? 'جاهز لجولة مذاكرة جديدة؟' : 'Ready for another round?')
+    : (ar ? 'خد نفس واشرب شوية ميّه.' : 'Take a breath and grab some water.');
+  return { baseMs, countDown, title, body, subtitle, publicBody, doneTitle, doneBody };
+}
 
-  let body = '';
-  if (mode !== 'up' && endTimestampMs && endTimestampMs > Date.now()) {
-    const endDate = new Date(endTimestampMs);
-    const hh = String(endDate.getHours()).padStart(2, '0');
-    const mm = String(endDate.getMinutes()).padStart(2, '0');
-    const remMin = Math.max(1, Math.ceil((endTimestampMs - Date.now()) / 60_000));
-    body =
-      lang === 'ar'
-        ? `${cleanLabel} • ينتهي الساعة ${hh}:${mm} (متبقي ${remMin} د)`
-        : `${cleanLabel} • Ends at ${hh}:${mm} (${remMin}m left)`;
-  } else {
-    const elMin = Math.floor(Math.max(0, elapsedSec) / 60);
-    body =
-      lang === 'ar'
-        ? `${cleanLabel} • عدّ تصاعدي نشط (${elMin} د)`
-        : `${cleanLabel} • Count-up active (${elMin}m elapsed)`;
-  }
-
+async function showTimerCard(card: ReturnType<typeof studyNotification>) {
+  const { title, body, baseMs, countDown, subtitle, publicBody } = card;
+  if (countDown && baseMs <= Date.now()) return;
   if (Capacitor.isNativePlatform()) {
     try {
-      const check = await LocalNotifications.checkPermissions();
-      if (check.display !== 'granted') return;
-      // Live chronometer notification so the time keeps counting in the
-      // shade; a scheduled notification is a frozen snapshot.
-      const countDown = mode !== 'up' && !!endTimestampMs && endTimestampMs > Date.now();
-      const baseMs = countDown
-        ? (endTimestampMs as number)
-        : Date.now() - Math.max(0, elapsedSec) * 1000;
-      const shown = await showNativeTimerNotification({ title, body: nativeBody, baseMs, countDown });
+      const shown = await showNativeTimerNotification({
+        title, body, baseMs, countDown, subtitle, publicBody, accent: activeNotifAccentColor,
+      });
       if (shown) return;
       await ensureNotificationChannel();
       await LocalNotifications.schedule({
@@ -496,6 +446,7 @@ export async function showOngoingTimerNotification(opts: {
             title,
             body,
             ongoing: true,
+            largeIcon: 'ic_notif_cat',
             autoCancel: false,
             isExactNotification: false,
             silent: true,
@@ -514,8 +465,7 @@ export async function showOngoingTimerNotification(opts: {
 }
 
 /**
- * Dismiss/cancel the ongoing background timer notification when returning to foreground,
- * pausing, resetting, or completing the session.
+ * Dismiss the live card on pause, reset or completion.
  */
 export async function cancelOngoingTimerNotification(): Promise<void> {
   if (typeof window === 'undefined') return;
@@ -549,11 +499,67 @@ export async function cancelOngoingTimerNotification(): Promise<void> {
   }
 }
 
-export async function cancelAllTimerNotifications(): Promise<void> {
-  await Promise.all([
-    cancelOngoingTimerNotification(),
-    cancelSessionCompletionNotification(),
-  ]);
+// Native calls are asynchronous. Serialize changes so a late permission result
+// or a slow schedule cannot restore an old timer after pause or restart.
+let notificationWork = Promise.resolve();
+let version = 0;
+let alarmAt: number | null = null;
+
+export function syncTimerNotifications(state: PersistedTimerState | null, lang: 'ar' | 'en',
+  taskLabel: string, hidden: boolean) {
+  const request = ++version;
+  notificationWork = notificationWork.then(async () => {
+    if (request !== version) return;
+    if (!state?.run || state.startTime === null) {
+      alarmAt = null;
+      await Promise.all([cancelOngoingTimerNotification(), cancelSessionCompletionNotification()]);
+      return;
+    }
+    const card = studyNotification(state, lang, taskLabel);
+    if (card.countDown && card.baseMs <= Date.now()) return;
+    if (!Capacitor.isNativePlatform()) {
+      if (hidden) await showTimerCard(card);
+      else await cancelOngoingTimerNotification();
+      return;
+    }
+    if (await getNotificationPermissionStatus() !== 'granted' || request !== version) return;
+    await ensureNotificationChannel();
+    if (!card.countDown) {
+      await cancelSessionCompletionNotification();
+      alarmAt = null;
+    }
+    await showTimerCard(card);
+    if (request === version && card.countDown && alarmAt !== card.baseMs) {
+      const scheduled = await scheduleSessionCompletionNotification(card.baseMs, card.doneTitle, card.doneBody);
+      alarmAt = scheduled ? card.baseMs : null;
+    }
+  }).catch(() => {});
+  return notificationWork;
+}
+
+export function completeTimerNotification(state: PersistedTimerState, lang: 'ar' | 'en') {
+  const card = studyNotification(state, lang, '');
+  ++version;
+  notificationWork = notificationWork.then(async () => {
+    const scheduled = alarmAt === card.baseMs;
+    alarmAt = null;
+    await cancelOngoingTimerNotification();
+    // An Android alarm is already responsible for this alert, even in the foreground.
+    if (!scheduled) {
+      playCozyChime();
+      await dispatchFocusNotification(card.doneTitle, card.doneBody, { tag: 'focuzzz-complete', urgent: true });
+    }
+  }).catch(() => {});
+  return notificationWork;
+}
+
+export async function exactAlarmAllowed() {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return true;
+  return (await LocalNotifications.checkExactNotificationSetting().catch(() => null))?.exact_alarm === 'granted';
+}
+
+export async function openAlarmSettings() {
+  await LocalNotifications.changeExactNotificationSetting().catch(() => {});
 }
 
 export async function sendTestFocusNotification(lang: 'ar' | 'en'): Promise<boolean> {
@@ -572,6 +578,7 @@ export async function sendTestFocusNotification(lang: 'ar' | 'en'): Promise<bool
         notifications: [
           {
             id: TEST_NOTIF_ID,
+            largeIcon: 'ic_notif_cat',
             channelId: FOCUZZZ_CHANNEL_ID,
             title,
             body,
@@ -665,6 +672,7 @@ export async function dispatchFocusNotification(
       await LocalNotifications.schedule({
         notifications: [
           {
+            largeIcon: 'ic_notif_cat',
             id: options?.tag === 'focuzzz-complete' ? COMPLETION_NOTIF_ID : REMINDER_NOTIF_ID,
             channelId: FOCUZZZ_CHANNEL_ID,
             title,
@@ -691,7 +699,7 @@ export async function dispatchFocusNotification(
 
   try {
     if ('serviceWorker' in navigator) {
-      const reg = await navigator.serviceWorker.ready;
+      const reg = await navigator.serviceWorker.getRegistration();
       if (reg && typeof reg.showNotification === 'function') {
         await reg.showNotification(title, {
           body,
@@ -699,6 +707,7 @@ export async function dispatchFocusNotification(
           badge: '/icon-192.png',
           tag,
           requireInteraction: urgent,
+          silent: tag === 'focuzzz-ongoing',
         });
         return;
       }
@@ -721,6 +730,7 @@ export async function dispatchFocusNotification(
     new Notification(title, {
       body,
       icon: '/icon-192.png',
+      silent: tag === 'focuzzz-ongoing',
       tag,
     });
   } catch {

@@ -253,17 +253,32 @@ public class FocusBlockerPlugin extends Plugin {
         Context context = getContext();
         String title = call.getString("title", "Focuzzz");
         String body = call.getString("body", "");
-        Long baseMs = call.getLong("baseMs", System.currentTimeMillis());
-        Boolean countDown = call.getBoolean("countDown", false);
+        long now = System.currentTimeMillis();
+        long baseMs = call.getData().optLong("baseMs", now);
+        boolean countdown = Boolean.TRUE.equals(call.getBoolean("countDown", false));
+        String subtitle = call.getString("subtitle", "");
+        String publicBody = call.getString("publicBody", "");
+        String accent = call.getString("accent", "#7C3AED");
+        int color = Color.parseColor(accent.matches("#[0-9a-fA-F]{6}") ? accent : "#7C3AED");
 
         NotificationManager manager =
             (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (manager == null) { call.resolve(); return; }
+        if (manager == null || !manager.areNotificationsEnabled()) {
+            call.resolve();
+            return;
+        }
+        if (countdown && baseMs <= now) {
+            manager.cancel(TIMER_NOTIF_ID);
+            call.resolve();
+            return;
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
                 TIMER_CHANNEL_ID, "Focuzzz Active Timer", NotificationManager.IMPORTANCE_LOW);
             channel.setDescription("Silent live countdown / count-up timer in the notification shade");
             channel.setSound(null, null);
+            channel.enableVibration(false);
+            channel.setShowBadge(false);
             manager.createNotificationChannel(channel);
         }
         Intent openIntent = new Intent(context, MainActivity.class);
@@ -272,34 +287,44 @@ public class FocusBlockerPlugin extends Plugin {
             context, 0, openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-            ? new Notification.Builder(context, TIMER_CHANNEL_ID)
-            : new Notification.Builder(context);
-        Bitmap largeLogo = BitmapFactory.decodeResource(context.getResources(), R.drawable.ic_notif_cat);
-        if (largeLogo == null) {
-            largeLogo = BitmapFactory.decodeResource(context.getResources(), R.mipmap.ic_launcher);
+        // Use the system chronometer so the timer runs with the WebView asleep.
+        Notification.Builder builder = timerCard(context, title, body, subtitle, color,
+            baseMs, countdown, contentIntent);
+        Notification.Builder redacted = timerCard(context, title, publicBody, subtitle, color,
+            baseMs, countdown, contentIntent);
+        builder.setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(redacted.setVisibility(Notification.VISIBILITY_PUBLIC).build())
+            .setStyle(new Notification.BigTextStyle().bigText(body));
+        Bitmap cat = BitmapFactory.decodeResource(context.getResources(), R.drawable.ic_notif_cat);
+        if (cat != null) builder.setLargeIcon(cat);
+        try {
+            manager.notify(TIMER_NOTIF_ID, builder.build());
+            call.resolve();
+        } catch (SecurityException disabled) {
+            // Permission changed between the WebView check and the native call.
+            call.resolve();
         }
-        builder
+    }
+
+    private Notification.Builder timerCard(Context context, String title, String body, String subtitle,
+            int color, long baseMs, boolean countdown, PendingIntent open) {
+        Notification.Builder card = new Notification.Builder(context, TIMER_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_focuzzz)
-            .setColor(Color.parseColor("#7C3AED"))
-            .setSubText("Focuzzz")
+            .setColor(color)
+            .setCategory(Notification.CATEGORY_STATUS)
+            .setSubText(subtitle)
             .setContentTitle(title)
             .setContentText(body)
-            .setContentIntent(contentIntent)
+            .setContentIntent(open)
             .setOngoing(true)
-            .setAutoCancel(false)
             .setOnlyAlertOnce(true)
             .setShowWhen(true)
-            .setWhen(baseMs != null ? baseMs : System.currentTimeMillis())
-            .setUsesChronometer(true);
-        if (largeLogo != null) {
-            builder.setLargeIcon(largeLogo);
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            builder.setChronometerCountDown(Boolean.TRUE.equals(countDown));
-        }
-        manager.notify(TIMER_NOTIF_ID, builder.build());
-        call.resolve();
+            .setWhen(baseMs)
+            .setUsesChronometer(true)
+            .setChronometerCountDown(countdown);
+        // Clear at zero even if Android suspends JavaScript until the next unlock.
+        if (countdown) card.setTimeoutAfter(Math.max(1L, baseMs - System.currentTimeMillis()));
+        return card;
     }
 
     @PluginMethod

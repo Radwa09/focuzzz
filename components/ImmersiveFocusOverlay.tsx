@@ -94,7 +94,7 @@ export function ImmersiveFocusOverlay({
     }
   };
 
-  const startHold = (e: React.PointerEvent) => {
+  const startHold = (e: React.PointerEvent | React.KeyboardEvent) => {
     e.preventDefault();
     completedRef.current = false;
     setEarlyHint(false);
@@ -424,6 +424,11 @@ export function ImmersiveFocusOverlay({
         <button
           type="button"
           id="hold-to-exit-btn"
+          onKeyDown={e => {
+            if (!e.repeat && (e.key === 'Enter' || e.key === ' ')) startHold(e);
+          }}
+          onKeyUp={e => { if (e.key === 'Enter' || e.key === ' ') cancelHold(true); }}
+          onBlur={() => cancelHold(false)}
           onPointerDown={startHold}
           onPointerUp={() => cancelHold(true)}
           onPointerLeave={() => cancelHold(false)}

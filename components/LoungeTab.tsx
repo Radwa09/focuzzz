@@ -62,7 +62,7 @@ export function LoungeTab({
   onRequestJoinRoom: (room: StudyRoom) => void;
   onRespondJoinRequest: (req: RoomJoinRequest, decision: 'accepted' | 'rejected') => void;
   onWarmMember: (name: string) => void;
-  onSendChat: (text: string) => void;
+  onSendChat: (text: string) => Promise<boolean>;
   onJoinFriendRoom: (roomId: string, roomName: string) => void;
   onRespondFriendRequest: (friendshipId: string, action: 'accept' | 'decline') => void;
 }) {
@@ -201,11 +201,16 @@ export function LoungeTab({
     </div>
   );
 
-  const handleChatSubmit = (e: React.FormEvent) => {
+  const [sending, setSending] = useState(false);
+  const handleChatSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chatInput.trim()) return;
-    onSendChat(chatInput.trim());
-    setChatInput('');
+    if (!chatInput.trim() || sending) return;
+    setSending(true);
+    try {
+      if (await onSendChat(chatInput.trim())) setChatInput('');
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -502,13 +507,13 @@ export function LoungeTab({
               <form onSubmit={handleChatSubmit} className="flex gap-2 mt-1">
                 <input
                   type="text"
-                  value={chatInput}
+                  disabled={sending} maxLength={1000} aria-label={L.chatPh} value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}
                   placeholder={L.chatPh}
                   className="flex-1 h-10 rounded-xl px-3 text-xs"
                   style={{ background: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--ink)' }}
                 />
-                <button type="submit" className="primary-btn h-10 px-4 rounded-xl text-xs font-bold cursor-pointer">
+                <button type="submit" disabled={sending || !chatInput.trim()} className="primary-btn h-10 px-4 rounded-xl text-xs font-bold cursor-pointer">
                   {L.send}
                 </button>
               </form>

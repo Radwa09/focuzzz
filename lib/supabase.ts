@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
 export const SUPABASE_URL =
@@ -10,8 +11,8 @@ export const SUPABASE_KEY =
   // still reach the backend; row-level security is what protects the data.
   'sb_publishable_siWMqJZvScgjYzHNybKptQ_wxYAxr8B';
 
-export const APP_VERSION = '1.1.0';
-export const BUILD_NUMBER = 2;
+export const APP_VERSION = '1.1.1';
+export const BUILD_NUMBER = 3;
 export const SUPPORT_EMAIL = 'a7medmo2511@gmail.com';
 
 export const FOCUZZZ_WEB_ORIGIN =
@@ -19,9 +20,12 @@ export const FOCUZZZ_WEB_ORIGIN =
   process.env.NEXT_PUBLIC_PATHLY_APP_ORIGIN ||
   'https://focuzzz-study.vercel.app';
 
-export const ADMIN_EMAIL = (process.env.NEXT_PUBLIC_ADMIN_EMAIL || 'aliradwa999@gmail.com')
-  .trim()
-  .toLowerCase();
+export const NATIVE_CALLBACK = 'app.focuzzz.mobile://auth/callback';
+
+export function authRedirect() {
+  if (Capacitor.isNativePlatform()) return NATIVE_CALLBACK;
+  return typeof window === 'undefined' ? FOCUZZZ_WEB_ORIGIN : window.location.origin + '/';
+}
 
 export const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_KEY);
 
@@ -34,7 +38,8 @@ export function getSupabaseClient(): SupabaseClient | null {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
-        detectSessionInUrl: true,
+        flowType: 'pkce',
+        detectSessionInUrl: !Capacitor.isNativePlatform(),
       },
       realtime: {
         params: {

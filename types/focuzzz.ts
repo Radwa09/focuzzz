@@ -169,6 +169,8 @@ export interface StudyRoom {
   maxMembers: number;
   isPrivate?: boolean;
   requiresApproval?: boolean;
+  rules?: string;
+  rulesVersion?: number;
   hostId?: string;
   hostName?: string;
   hostAvatarUrl?: string | null;

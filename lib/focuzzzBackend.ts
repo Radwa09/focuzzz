@@ -1,6 +1,6 @@
 import { RealtimeChannel, User } from '@supabase/supabase-js';
 import { loadStore, saveStore } from './storage';
-import { ADMIN_EMAIL, FOCUZZZ_WEB_ORIGIN, SUPABASE_KEY, SUPABASE_URL, getSupabaseClient } from './supabase';
+import { authRedirect, SUPABASE_KEY, SUPABASE_URL, getSupabaseClient } from './supabase';
 import {
   ActivityEventType,
   ActivityLogEntry,
@@ -87,7 +87,7 @@ async function adaptiveWrite(
 
   const payload = { ...initialPayload };
   for (let attempt = 0; attempt < 8; attempt++) {
-    if (Object.keys(payload).length === 0) return { error: null };
+    if (Object.keys(payload).length === 0) return { error: 'Unsupported columns' };
     let res: { error: any };
     if (op === 'insert') {
       res = await sb.from(table).insert(payload);
@@ -98,7 +98,7 @@ async function adaptiveWrite(
       if (opts?.match) {
         for (const [k, v] of Object.entries(opts.match)) q = q.eq(k, v);
       }
-      res = await q;
+      res = await q.select('id').single();
     }
 
     if (!res.error) return { error: null };
@@ -107,7 +107,7 @@ async function adaptiveWrite(
     if (code === '42501') return { error: msg }; // RLS violation, don't retry
     if (code === 'PGRST204' || code === '42703' || msg.includes('schema cache') || msg.includes('does not exist')) {
       const badCol = extractMissingColumn(msg);
-      if (badCol && badCol in payload) {
+      if (badCol && !['id', 'user_id', 'title', 'body', 'room_id', 'sender_id'].includes(badCol) && badCol in payload) {
         delete payload[badCol];
         continue;
       }
@@ -127,7 +127,7 @@ export function extractInviteCode(raw: string): string {
         trimmed.startsWith('http') ? trimmed : `https://focuzzz.app/${trimmed.replace(/^\?/, '?')}`
       );
       const code = url.searchParams.get('invite') || url.searchParams.get('code');
-      if (code) return code.trim();
+      return code?.trim() || '';
     }
   } catch {
     const m = trimmed.match(/[?&]invite=([a-zA-Z0-9_-]+)/);
@@ -163,32 +163,6 @@ export async function signInWithEmail(email: string, password: string) {
     return { user: data.user, needsEmailConfirm: false, error: null };
   }
 
-  // First-time bootstrap for the primary admin account if not yet registered in Supabase Auth
-  if (
-    cleanEmail.toLowerCase() === 'aliradwa999@gmail.com' &&
-    error?.message?.toLowerCase().includes('invalid login credentials')
-  ) {
-    const signUpRes = await sb.auth.signUp({
-      email: cleanEmail,
-      password,
-      options: {
-        data: { full_name: 'Radwa', display_name: 'Radwa' },
-        emailRedirectTo: FOCUZZZ_WEB_ORIGIN,
-      },
-    });
-    if (!signUpRes.error && signUpRes.data.user) {
-      if (signUpRes.data.session) {
-        return { user: signUpRes.data.user, needsEmailConfirm: false, error: null };
-      }
-      return { user: signUpRes.data.user, needsEmailConfirm: true, error: null };
-    }
-    return {
-      user: null,
-      needsEmailConfirm: false,
-      error: signUpRes.error?.message || error.message,
-    };
-  }
-
   return { user: null, needsEmailConfirm: false, error: error?.message ?? null };
 }
 
@@ -205,7 +179,7 @@ export async function signUpWithEmail(
     password,
     options: {
       data: { full_name: fullName || email.split('@')[0], avatar_idx: avatarIdx },
-      emailRedirectTo: FOCUZZZ_WEB_ORIGIN,
+      emailRedirectTo: authRedirect(),
     },
   });
   return {
@@ -225,7 +199,7 @@ export async function signInWithMagicLink(email: string) {
   const { error } = await sb.auth.signInWithOtp({
     email: cleanEmail,
     options: {
-      emailRedirectTo: FOCUZZZ_WEB_ORIGIN,
+      emailRedirectTo: authRedirect(),
       data: {
         full_name: prefix,
         display_name: prefix,
@@ -240,7 +214,7 @@ export async function signInWithMagicLink(email: string) {
 export async function resetUserPassword(email: string) {
   const sb = getSupabaseClient();
   if (!sb) return { error: 'Supabase is not configured.' };
-  const { error } = await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo: FOCUZZZ_WEB_ORIGIN });
+  const { error } = await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo: authRedirect() });
   return { error: error?.message ?? null };
 }
 
@@ -254,57 +228,34 @@ export async function signInWithGoogle() {
         'Google sign-in is not enabled on this Focuzzz backend yet. Please sign in with Email/Password or Magic Link.',
     };
   }
-  const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: FOCUZZZ_WEB_ORIGIN } });
+  const redirectTo = authRedirect();
+  const native = redirectTo.startsWith('app.focuzzz.mobile:');
+  const { data, error } = await sb.auth.signInWithOAuth({
+    provider: 'google', options: { redirectTo, skipBrowserRedirect: native },
+  });
+  if (native && data.url) window.open(data.url, '_system');
   return { error: error?.message ?? null };
 }
 
 export async function signOutUser() {
   const sb = getSupabaseClient();
   if (!sb) return;
-  await sb.auth.signOut();
+  const { error } = await sb.auth.signOut({ scope: 'local' });
+  return error;
 }
 
-/**
- * In-app Delete Account helper:
- * Permanently removes the signed-in user's personal records from Supabase tables,
- * clears local device storage, and signs the user out cleanly.
- */
+// Auth deletion must be atomic on the server. Never report success after partial table deletes.
 export async function deleteUserAccountData(user: User): Promise<{ ok: boolean; error: string | null }> {
   const sb = getSupabaseClient();
-  try {
-    if (sb) {
-      // Best-effort cleanup across all user-scoped tables (gracefully skips missing tables/RLS limits)
-      const cleanups = [
-        sb.from('tasks').delete().eq('user_id', user.id),
-        sb.from('study_sessions').delete().eq('user_id', user.id),
-        sb.from('course_progress').delete().eq('user_id', user.id),
-        sb.from('courses').delete().eq('user_id', user.id),
-        sb.from('room_messages').delete().eq('sender_id', user.id),
-        sb.from('room_members').delete().eq('user_id', user.id),
-        sb.from('room_join_requests').delete().eq('requester_id', user.id),
-        sb.from('friendships').delete().or(`user_id.eq.${user.id},friend_id.eq.${user.id}`),
-        sb.from('activity_logs').delete().eq('user_id', user.id),
-        sb.from('profiles').delete().eq('id', user.id),
-      ];
-      await Promise.allSettled(cleanups);
-      await sb.auth.signOut();
-    }
-
-    if (typeof window !== 'undefined') {
-      const keysToRemove: string[] = [];
-      for (let i = 0; i < window.localStorage.length; i++) {
-        const k = window.localStorage.key(i);
-        if (k && (k.includes(user.id) || k.startsWith('fz_pwa_') || k === 'focuzzz_guest_mode')) {
-          keysToRemove.push(k);
-        }
-      }
-      keysToRemove.forEach((k) => window.localStorage.removeItem(k));
-    }
-
-    return { ok: true, error: null };
-  } catch (err: any) {
-    return { ok: false, error: err?.message || 'Could not complete account deletion.' };
+  if (!sb) return { ok: false, error: 'Supabase unavailable' };
+  const { data, error } = await sb.rpc('delete_my_focuzzz_account', { expected_user: user.id });
+  if (error || data !== true) return { ok: false, error: 'Account deletion unavailable. Please contact support.' };
+  await signOutUser();
+  const store = window.localStorage;
+  for (const key of Object.keys(store)) {
+    if (key.startsWith('fz_pwa_') && key.endsWith('_' + user.id)) store.removeItem(key);
   }
+  return { ok: true, error: null };
 }
 
 /**
@@ -314,11 +265,6 @@ export async function deleteUserAccountData(user: User): Promise<{ ok: boolean; 
 export async function loadUserProfile(user: User): Promise<UserProfile> {
   const meta = user.user_metadata || {};
   const metaPhoto = meta.custom_avatar_url || meta.avatar_url || meta.picture || null;
-  const emailLower = (user.email || '').trim().toLowerCase();
-  const isPrimaryAdmin =
-    emailLower === 'aliradwa999@gmail.com' ||
-    Boolean(ADMIN_EMAIL && emailLower && emailLower === ADMIN_EMAIL);
-
   const fallback: UserProfile = {
     id: user.id,
     email: user.email || '',
@@ -326,12 +272,12 @@ export async function loadUserProfile(user: User): Promise<UserProfile> {
       meta.full_name ||
       meta.display_name ||
       meta.name ||
-      (isPrimaryAdmin ? 'Radwa' : user.email?.split('@')[0] || 'Student'),
+      (user.email?.split('@')[0] || 'Student'),
     username: meta.username || user.email?.split('@')[0],
     avatarUrl: metaPhoto,
     avatarIdx: typeof meta.avatar_idx === 'number' ? meta.avatar_idx : 0,
-    dailyGoalMinutes: DEFAULT_DAILY_GOAL_MINUTES,
-    isAdmin: isPrimaryAdmin,
+    dailyGoalMinutes: loadStore(`daily_goal_${user.id}`, Number(meta.daily_goal_minutes) || DEFAULT_DAILY_GOAL_MINUTES),
+    isAdmin: false,
     createdAt: user.created_at,
     lastSeenAt: new Date().toISOString(),
   };
@@ -348,10 +294,14 @@ export async function loadUserProfile(user: User): Promise<UserProfile> {
       await ensureUserProfileSynced(user, fallback.displayName, fallback.avatarUrl || null);
       return fallback;
     }
+    const { data: preferences } = await sb.from('user_preferences')
+      .select('daily_goal_seconds').eq('user_id', user.id).maybeSingle();
     const savedLocalGoal = loadStore<number | null>(`daily_goal_${user.id}`, null);
     const metaGoal = Number(meta.daily_goal_minutes) || 0;
-    const resolvedGoal =
-      Number(data.daily_goal_minutes) || metaGoal || savedLocalGoal || DEFAULT_DAILY_GOAL_MINUTES;
+    const pendingGoal = queue(user.id).find(w => w.kind === 'goal');
+    const resolvedGoal = pendingGoal?.kind === 'goal' ? pendingGoal.minutes :
+      Math.round(Number(preferences?.daily_goal_seconds) / 60) || Number(data.daily_goal_minutes) || metaGoal || savedLocalGoal || DEFAULT_DAILY_GOAL_MINUTES;
+    saveStore(`daily_goal_${user.id}`, resolvedGoal);
     return {
       id: user.id,
       email: data.email || user.email || '',
@@ -360,7 +310,7 @@ export async function loadUserProfile(user: User): Promise<UserProfile> {
       avatarUrl: data.avatar_url || data.avatar || data.photo_url || fallback.avatarUrl,
       avatarIdx: typeof data.avatar_idx === 'number' ? data.avatar_idx : fallback.avatarIdx,
       dailyGoalMinutes: resolvedGoal,
-      isAdmin: Boolean(data.is_admin) || isPrimaryAdmin,
+      isAdmin: data.is_admin === true,
       createdAt: data.created_at || user.created_at,
       lastSeenAt: data.last_seen_at || new Date().toISOString(),
     };
@@ -370,7 +320,7 @@ export async function loadUserProfile(user: User): Promise<UserProfile> {
   }
 }
 
-/** Guaranteed client-side profile upsert fallback storing id, email, display_name, avatar_url, is_admin, last_seen_at */
+/** Create a missing profile without assigning roles from the client. */
 export async function ensureUserProfileSynced(
   user: User,
   displayName?: string,
@@ -379,16 +329,12 @@ export async function ensureUserProfileSynced(
   const sb = getSupabaseClient();
   if (!sb) return;
   const meta = user.user_metadata || {};
-  const emailLower = (user.email || '').trim().toLowerCase();
-  const isPrimaryAdmin =
-    emailLower === 'aliradwa999@gmail.com' ||
-    Boolean(ADMIN_EMAIL && emailLower && emailLower === ADMIN_EMAIL);
   const name =
     displayName ||
     meta.full_name ||
     meta.display_name ||
     meta.name ||
-    (isPrimaryAdmin ? 'Radwa' : user.email?.split('@')[0] || 'Student');
+    (user.email?.split('@')[0] || 'Student');
   const photo = avatarUrl ?? meta.custom_avatar_url ?? meta.avatar_url ?? meta.picture ?? null;
   const now = new Date().toISOString();
   await adaptiveWrite(
@@ -399,7 +345,6 @@ export async function ensureUserProfileSynced(
       display_name: name,
       updated_at: now,
       ...(photo ? { avatar_url: photo } : {}),
-      ...(isPrimaryAdmin ? { is_admin: true } : {}),
     },
     { onConflict: 'id' }
   );
@@ -567,23 +512,8 @@ export async function uploadAndSaveAvatarFile(
   avatarIdx: number
 ): Promise<{ avatarUrl: string | null; error: string | null }> {
   try {
-    const { blob, dataUrl } = await compressAvatarImage(file);
-    const sb = getSupabaseClient();
-    let finalUrl = dataUrl;
-
-    if (sb) {
-      const storagePath = `${user.id}/avatar-${Date.now()}.jpg`;
-      const { error: uploadErr } = await sb.storage
-        .from('avatars')
-        .upload(storagePath, blob, { upsert: true, contentType: 'image/jpeg', cacheControl: '3600' });
-      if (!uploadErr) {
-        const { data: pub } = sb.storage.from('avatars').getPublicUrl(storagePath);
-        if (pub?.publicUrl) finalUrl = pub.publicUrl;
-      } else {
-        console.warn('[Focuzzz] Storage upload fallback to compressed dataUrl:', uploadErr.message);
-      }
-    }
-
+    // The shared project stores compressed avatars on profiles, not in a public bucket.
+    const { dataUrl: finalUrl } = await compressAvatarImage(file);
     const saveRes = await updateUserAvatar(user, finalUrl, avatarIdx);
     return { avatarUrl: finalUrl, error: saveRes.error };
   } catch (err: any) {
@@ -599,46 +529,21 @@ export async function updateUserAvatar(
   const sb = getSupabaseClient();
   if (!sb) return { error: 'Supabase not configured' };
 
-  let lastError: string | null = null;
-
-  // 1. Sync to Auth user_metadata (custom_avatar_url prevents Google OAuth from overwriting)
-  const { error: authErr } = await sb.auth.updateUser({
-    data: { custom_avatar_url: avatarUrl, avatar_url: avatarUrl, avatar_idx: avatarIdx },
+  // Never put base64 images into Auth metadata. It is copied into every access token.
+  const { error } = await sb.from('profiles').update({ avatar_url: avatarUrl })
+    .eq('id', user.id).select('id').single();
+  if (error) return { error: error.message };
+  const { error: authError } = await sb.auth.updateUser({
+    data: { avatar_idx: avatarIdx, custom_avatar_url: null, avatar_url: null },
   });
-  if (authErr) {
-    console.warn('[Focuzzz] auth.updateUser avatar error:', authErr.message);
-    lastError = authErr.message;
-  }
-
-  // 2. Sync to Pathly `profiles` table via upsert -> fallback update
-  const { error: profErr } = await sb
-    .from('profiles')
-    .upsert({ id: user.id, avatar_url: avatarUrl }, { onConflict: 'id' });
-  if (profErr) {
-    console.warn('[Focuzzz] profiles upsert avatar error, trying update:', profErr.message);
-    const { error: updErr } = await sb
-      .from('profiles')
-      .update({ avatar_url: avatarUrl })
-      .eq('id', user.id);
-    if (updErr) {
-      console.warn('[Focuzzz] profiles update avatar error:', updErr.message);
-      lastError = lastError || updErr.message;
-    }
-  }
-
-  return { error: lastError };
+  return { error: authError?.message || null };
 }
 
 export async function updateUserDailyGoal(user: User | null, minutes: number): Promise<void> {
-  const clamped = Math.max(15, Math.min(720, Math.round(minutes)));
+  const clamped = Math.max(5, Math.min(480, Math.round(minutes)));
   saveStore(user ? `daily_goal_${user.id}` : 'guest_daily_goal', clamped);
   if (!user) return;
-  const sb = getSupabaseClient();
-  if (!sb) return;
-  await Promise.all([
-    sb.auth.updateUser({ data: { daily_goal_minutes: clamped } }).catch(() => { }),
-    adaptiveWrite('profiles', 'update', { daily_goal_minutes: clamped, updated_at: new Date().toISOString() }, { match: { id: user.id } }),
-  ]);
+  await enqueue(user, { kind: 'goal', id: 'daily', minutes: clamped });
 }
 
 /** 2. Real Focuzzz `tracks` & `skills` (+ `skill_progress`) */
@@ -810,22 +715,26 @@ export async function loadStudySessions(user: User | null): Promise<FocusSession
     // Live schema columns: id, user_id, task_id, room_id, skill_id, mode, started_at, ended_at
     const { data, error } = await sb
       .from('study_sessions')
-      .select('*')
+      .select('*,focus_intervals(started_at,ended_at)')
       .eq('user_id', user.id)
+      .not('ended_at', 'is', null)
       .order('ended_at', { ascending: false })
       .limit(300);
     if (error) {
       console.warn('[Focuzzz] study_sessions select error:', error.message);
-      return local;
+      return loadStore(`sessions_${user.id}`, local);
     }
-    const remote: FocusSessionRecord[] = (data || []).map((row: any) => {
+    const remote: FocusSessionRecord[] = (data || []).filter(row => !row.state || row.state === 'completed').map((row: any) => {
       const startedMs = row.started_at ? new Date(row.started_at).getTime() : 0;
       const endedIso = row.ended_at || row.completed_at || row.created_at || new Date().toISOString();
       const endedMs = new Date(endedIso).getTime();
       const derivedSec =
         startedMs && endedMs > startedMs ? Math.max(0, Math.round((endedMs - startedMs) / 1000)) : 0;
-      const sec = Number(row.duration_seconds ?? (row.duration_minutes ? Number(row.duration_minutes) * 60 : derivedSec));
-      const min = Number(row.duration_minutes ?? Math.floor(sec / 60));
+      const focused = row.focus_intervals?.reduce((sum: number, interval: any) =>
+        sum + Math.max(0, Date.parse(interval.ended_at) - Date.parse(interval.started_at)), 0);
+      const sec = focused > 0 ? Math.round(focused / 1000)
+        : Number(row.duration_seconds || row.duration_minutes * 60 || derivedSec);
+      const min = Math.floor(sec / 60);
       const title = row.title || row.task_title || (row.mode === 'break' ? 'Break' : row.mode === 'pomodoro' ? 'Pomodoro Session' : 'Focus Session');
       const sessionType: 'focus' | 'break' =
         row.session_type === 'break' || row.mode === 'break' || isBreakSession({ title, mode: row.mode })
@@ -844,7 +753,13 @@ export async function loadStudySessions(user: User | null): Promise<FocusSession
     });
     // Merge remote (source of truth) + any unsynced local sessions
     const map = new Map<string, FocusSessionRecord>();
-    for (const s of [...local, ...remote]) map.set(s.id, s);
+    // Older builds used a different local id. Reconcile those entries only by time and duration.
+    const signatures = new Set(remote.map(sessionSignature));
+    for (const row of loadStore(`sessions_${user.id}`, local)) {
+      if (!isUuid(row.id) && signatures.has(sessionSignature(row))) continue;
+      map.set(row.id, row);
+    }
+    for (const row of remote) map.set(row.id, row);
     const merged = Array.from(map.values()).sort((a, b) => b.completedAt.localeCompare(a.completedAt));
     saveStore(`sessions_${user.id}`, merged);
     return merged;
@@ -854,58 +769,17 @@ export async function loadStudySessions(user: User | null): Promise<FocusSession
   }
 }
 
-export async function recordStudySession(
-  user: User | null,
-  record: FocusSessionRecord
-): Promise<{ sessions: FocusSessionRecord[]; dbError: string | null }> {
-  const storeKey = user ? `sessions_${user.id}` : 'guest_sessions';
-  const existing = loadStore<FocusSessionRecord[]>(storeKey, []);
-  const normalized: FocusSessionRecord = {
-    ...record,
-    sessionType: record.sessionType === 'break' ? 'break' : 'focus',
-  };
-  const next = [normalized, ...existing];
-  saveStore(storeKey, next);
+const isUuid = (value?: string) => !!value && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
+const sessionSignature = (s: FocusSessionRecord) => Date.parse(s.completedAt) + '|' + s.durationSeconds;
 
-  if (!user) return { sessions: next, dbError: null };
-
-  const startedAt = new Date(new Date(normalized.completedAt).getTime() - normalized.durationSeconds * 1000).toISOString();
-  const isUuid = (v?: string) => Boolean(v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v));
-  const isBreak = normalized.sessionType === 'break';
-
-  // Matches exact live `study_sessions` columns while adaptiveWrite strips any optional extra columns gracefully
-  const { error: dbError } = await adaptiveWrite('study_sessions', 'insert', {
-    user_id: user.id,
-    ...(isUuid(normalized.taskId) ? { task_id: normalized.taskId } : {}),
-    mode: isBreak ? 'break' : normalized.title.toLowerCase().includes('pomodoro') ? 'pomodoro' : 'focus',
-    session_type: normalized.sessionType,
-    started_at: startedAt,
-    ended_at: normalized.completedAt,
-    duration_seconds: normalized.durationSeconds,
-    duration_minutes: normalized.durationMin,
-    task_title: normalized.title,
-    source: 'mobile',
-  });
-
-  // Only update focus stats/streaks on profiles for non-break focus sessions
-  if (!isBreak) {
-    const stats = computeFocusStats(next);
-    const nowIso = new Date().toISOString();
-    await adaptiveWrite(
-      'profiles',
-      'update',
-      {
-        updated_at: nowIso,
-        total_focus_minutes: stats.totalFocusMinutes,
-        current_streak: stats.streakDays,
-        longest_streak: stats.longestStreak,
-        last_seen_at: nowIso,
-      },
-      { match: { id: user.id } }
-    );
-  }
-
-  return { sessions: next, dbError };
+export async function recordStudySession(user: User | null, record: FocusSessionRecord) {
+  const key = user ? `sessions_${user.id}` : 'guest_sessions';
+  const normalized = { ...record, id: isUuid(record.id) ? record.id : crypto.randomUUID() };
+  const sessions = [normalized, ...loadStore<FocusSessionRecord[]>(key, []).filter(s => s.id !== normalized.id)];
+  saveStore(key, sessions);
+  if (!user) return { sessions, dbError: null };
+  const dbError = await enqueue(user, { kind: 'session', id: normalized.id, record: normalized });
+  return { sessions: loadStore(key, sessions), dbError };
 }
 
 /** Migrates local Guest focus sessions/streak & daily goal into the newly signed-in user's Supabase account */
@@ -916,20 +790,20 @@ export async function migrateGuestSessionsToUser(
   const guestSessions = loadStore<FocusSessionRecord[]>('guest_sessions', []);
   const guestGoal = loadStore<number | null>('guest_daily_goal', null);
   if (guestGoal && guestGoal !== DEFAULT_DAILY_GOAL_MINUTES) {
-    await updateUserDailyGoal(user, guestGoal);
+    void updateUserDailyGoal(user, guestGoal);
     saveStore('guest_daily_goal', null);
   }
   if (guestSessions.length === 0) return { sessions: existingUserSessions, migratedCount: 0 };
 
-  const existingKeys = new Set(existingUserSessions.map((s) => `${s.completedAt}|${s.durationSeconds}`));
+  const existingKeys = new Set(existingUserSessions.map(sessionSignature));
   const toMigrate = guestSessions.filter(
-    (gs) => !isBreakSession(gs) && gs.durationSeconds >= 60 && !existingKeys.has(`${gs.completedAt}|${gs.durationSeconds}`)
+    (gs) => !isBreakSession(gs) && gs.durationSeconds >= 60 && !existingKeys.has(sessionSignature(gs))
   );
 
   let merged = [...existingUserSessions];
   for (const gs of toMigrate) {
-    const res = await recordStudySession(user, { ...gs, sessionType: 'focus' });
-    merged = res.sessions;
+    void recordStudySession(user, { ...gs, sessionType: 'focus' });
+    merged = loadStore(`sessions_${user.id}`, merged);
   }
 
   saveStore('guest_sessions', []);
@@ -945,19 +819,113 @@ function saveTaskMetaMap(userId: string, map: Record<string, TaskExtraMeta>): vo
   saveStore(`tasks_meta_${userId}`, map);
 }
 
-function loadPendingTaskIds(userId: string): string[] {
-  return loadStore<string[]>(`pending_tasks_${userId}`, []);
+type Write =
+  | { kind: 'session'; id: string; record: FocusSessionRecord }
+  | { kind: 'task'; id: string; task: TaskItem | null; updatedAt: string }
+  | { kind: 'goal'; id: 'daily'; minutes: number }
+  | { kind: 'progress'; id: string; enrolled: boolean };
+type Pending = Write & { version: string };
+const queueKey = (uid: string) => `outbox_${uid}`;
+const queue = (uid: string) => loadStore<Pending[]>(queueKey(uid), []);
+const running = new Map<string, Promise<string | null>>();
+const revisions = new Map<string, number>();
+
+function storeQueue(uid: string, items: Pending[]) {
+  revisions.set(uid, (revisions.get(uid) || 0) + 1);
+  saveStore(queueKey(uid), items);
+  window.dispatchEvent(new Event('focuzzz-sync'));
 }
 
-function savePendingTaskIds(userId: string, ids: string[]): void {
-  saveStore(`pending_tasks_${userId}`, Array.from(new Set(ids)));
+export function pendingCount(uid: string) {
+  return queue(uid).length;
+}
+
+function enqueue(user: User, write: Write) {
+  const rest = queue(user.id).filter(w => w.kind !== write.kind || w.id !== write.id);
+  storeQueue(user.id, [...rest, { ...write, version: crypto.randomUUID() }]);
+  return flushPending(user);
+}
+
+async function push(user: User, item: Pending) {
+  const sb = getSupabaseClient();
+  if (!sb) return 'Offline';
+  if (item.kind === 'task') {
+    const { error } = await sb.rpc('mobile_save_task', {
+      p_id: item.id, p_task: item.task || null, p_user: user.id,
+    });
+    return error?.message || null;
+  }
+  if (item.kind === 'session') {
+    const record = item.record;
+    if (record.sessionType === 'break') return null;
+    const { error } = await sb.rpc('mobile_record_focus', {
+      p_user: user.id, p_id: record.id, p_seconds: record.durationSeconds,
+      p_ended_at: record.completedAt, p_title: record.title,
+      p_task_id: isUuid(record.taskId) ? record.taskId : null,
+    });
+    return error?.message || null;
+  }
+  if (item.kind === 'goal') {
+    const { error } = await sb.rpc('update_daily_goal', { p_goal_seconds: Math.min(item.minutes, 480) * 60 });
+    if (!error) saveStore(`daily_goal_${user.id}`, item.minutes);
+    return error?.message || null;
+  }
+  const { error } = await sb.from('course_progress').upsert({
+    user_id: user.id, course_id: item.id, enrolled: item.enrolled, updated_at: new Date().toISOString(),
+  }, { onConflict: 'user_id,course_id' });
+  return error?.message || null;
+}
+
+// Serialize writes per account. A late response must never acknowledge a newer edit.
+export function flushPending(user: User): Promise<string | null> {
+  const uid = user.id;
+  const active = running.get(uid);
+  if (active) return active;
+  const drain = async () => {
+    const attempted = new Set<string>();
+    let failure: string | null = null;
+    let focusChanged = false;
+    while (true) {
+      const item = queue(uid).find(w => !attempted.has(w.version));
+      if (!item) break;
+      if (!navigator.onLine) return 'Offline';
+      attempted.add(item.version);
+      const error = await push(user, item).catch(() => 'Offline');
+      if (error) {
+        failure = error;
+        continue;
+      }
+      if (item.kind === 'session' && item.record.sessionType !== 'break') focusChanged = true;
+      storeQueue(uid, queue(uid).filter(w => w.version !== item.version));
+    }
+    if (focusChanged) {
+      const stats = computeFocusStats(loadStore(`sessions_${uid}`, []));
+      void adaptiveWrite('profiles', 'update', {
+        total_focus_minutes: stats.totalFocusMinutes, current_streak: stats.streakDays,
+        longest_streak: stats.longestStreak,
+      }, { match: { id: uid } });
+    }
+    return failure;
+  };
+  const pending = Promise.resolve().then(drain).finally(() => running.delete(uid));
+  running.set(uid, pending);
+  return pending;
 }
 
 export async function loadTasks(user: User | null): Promise<TaskItem[]> {
   if (!user) return loadStore<TaskItem[]>('guest_tasks', []);
   const metaMap = loadTaskMetaMap(user.id);
   const localFallback = loadStore<TaskItem[]>(`tasks_${user.id}`, []);
-  const pendingIds = new Set(loadPendingTaskIds(user.id));
+  const legacy = loadStore<string[]>(`pending_tasks_${user.id}`, []);
+  if (legacy.length) {
+    for (const t of localFallback) {
+      if (legacy.includes(t.id) && isUuid(t.id)) {
+        void enqueue(user, { kind: 'task', id: t.id, task: t, updatedAt: new Date().toISOString() });
+      }
+    }
+    saveStore(`pending_tasks_${user.id}`, []);
+  }
+  const revision = revisions.get(user.id);
   const sb = getSupabaseClient();
   if (!sb) return localFallback;
 
@@ -969,38 +937,31 @@ export async function loadTasks(user: User | null): Promise<TaskItem[]> {
       .order('created_at', { ascending: false });
     if (error) {
       console.warn('[Focuzzz] tasks select error:', error.message);
-      return localFallback;
+      return loadStore(`tasks_${user.id}`, localFallback);
     }
-    const remote: TaskItem[] = (data || []).map((r: any) => {
+    if (revision !== revisions.get(user.id)) return loadStore(`tasks_${user.id}`, localFallback);
+    const remote: TaskItem[] = (data || []).filter(r => !r.archived_at).map((r: any) => {
       const id = String(r.id);
       const extra = metaMap[id];
-      const isDone =
-        Boolean(r.completed_at) ||
-        r.state === 'done' ||
-        r.state === 'completed' ||
-        Boolean(r.completed ?? r.is_completed ?? r.status === 'done');
+      const isDone = r.state ? r.state === 'completed' :
+        Boolean(r.completed_at || r.completed || r.is_completed);
       return {
         id,
         title: r.title || '',
-        tag: (r.tag === 'build' || r.tag === 'review' ? r.tag : extra?.tag) || 'study',
-        min: Number(r.target_minutes ?? r.estimated_minutes ?? extra?.min ?? 25),
+        tag: (r.tag === 'build' || r.tag === 'review' || r.tag === 'study' ? r.tag : extra?.tag) || 'study',
+        min: Number(r.estimate_seconds ? r.estimate_seconds / 60 : r.target_minutes ?? extra?.min ?? 25),
         done: isDone,
-        skill: r.skill || extra?.skill || undefined,
-        lessonId: r.lesson_id || extra?.lessonId || undefined,
-        ytUrl: r.youtube_url || extra?.ytUrl || undefined,
+        skill: 'skill' in r ? r.skill || undefined : extra?.skill,
+        lessonId: 'lesson_id' in r ? r.lesson_id || undefined : extra?.lessonId,
+        ytUrl: 'youtube_url' in r ? r.youtube_url || undefined : extra?.ytUrl,
       };
     });
 
-    // Never wipe locally-created/edited tasks that are still pending DB sync (offline or missing DB GRANT)
-    const remoteIds = new Set(remote.map((t) => t.id));
-    const unsyncedLocal = localFallback.filter((t) => pendingIds.has(t.id) && !remoteIds.has(t.id));
-    const merged = [...unsyncedLocal, ...remote];
-
-    const stillPending = Array.from(pendingIds).filter((id) => !remoteIds.has(id));
-    if (stillPending.length !== pendingIds.size) {
-      savePendingTaskIds(user.id, stillPending);
-    }
-
+    const changed = new Set(queue(user.id).filter(w => w.kind === 'task').map(w => w.id));
+    const merged = [
+      ...localFallback.filter(t => changed.has(t.id)),
+      ...remote.filter(t => !changed.has(t.id)),
+    ];
     saveStore(`tasks_${user.id}`, merged);
     return merged;
   } catch (err) {
@@ -1018,10 +979,6 @@ export async function saveTaskItem(
   saveStore(storeKey, allNext);
   if (!user) return { error: null };
 
-  // Mark pending immediately so any concurrent poll cannot wipe the optimistic task
-  const prevPending = loadPendingTaskIds(user.id);
-  savePendingTaskIds(user.id, [...prevPending, task.id]);
-
   // Persist rich client metadata (tag, target minutes, linked YouTube lesson) per user_id
   const metaMap = loadTaskMetaMap(user.id);
   metaMap[task.id] = {
@@ -1033,38 +990,7 @@ export async function saveTaskItem(
   };
   saveTaskMetaMap(user.id, metaMap);
 
-  const isUuid = (v?: string) => Boolean(v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v));
-  const nowIso = new Date().toISOString();
-
-  // Matches exact live `tasks` columns: id, user_id, title, state, completed_at, updated_at
-  // while adaptiveWrite strips any optional columns not present in PostgREST schema cache
-  const res = await adaptiveWrite(
-    'tasks',
-    'upsert',
-    {
-      ...(isUuid(task.id) ? { id: task.id } : {}),
-      user_id: user.id,
-      title: task.title,
-      state: task.done ? 'done' : 'todo',
-      completed_at: task.done ? nowIso : null,
-      updated_at: nowIso,
-      completed: task.done,
-      is_completed: task.done,
-      tag: task.tag,
-      target_minutes: task.min,
-      lesson_id: task.lessonId || null,
-      youtube_url: task.ytUrl || null,
-    },
-    { onConflict: 'id' }
-  );
-
-  if (!res.error) {
-    savePendingTaskIds(
-      user.id,
-      loadPendingTaskIds(user.id).filter((id) => id !== task.id)
-    );
-  }
-  return res;
+  return { error: await enqueue(user, { kind: 'task', id: task.id, task, updatedAt: new Date().toISOString() }) };
 }
 
 export async function deleteTaskItem(
@@ -1076,24 +1002,11 @@ export async function deleteTaskItem(
   saveStore(storeKey, allNext);
   if (!user) return { error: null };
 
-  savePendingTaskIds(
-    user.id,
-    loadPendingTaskIds(user.id).filter((id) => id !== taskId)
-  );
-
   const metaMap = loadTaskMetaMap(user.id);
   delete metaMap[taskId];
   saveTaskMetaMap(user.id, metaMap);
 
-  const sb = getSupabaseClient();
-  if (!sb) return { error: 'Supabase not configured' };
-
-  const { error } = await sb.from('tasks').delete().eq('id', taskId).eq('user_id', user.id);
-  if (error) {
-    console.warn('[Focuzzz] tasks delete error:', error.message);
-    return { error: error.message };
-  }
-  return { error: null };
+  return { error: await enqueue(user, { kind: 'task', id: taskId, task: null, updatedAt: new Date().toISOString() }) };
 }
 
 /** Migrates any tasks created in Guest Mode to the newly signed-in user's account once, then clears guest_tasks */
@@ -1101,16 +1014,12 @@ export async function migrateGuestTasksToUser(user: User, existingUserTasks: Tas
   const guestTasks = loadStore<TaskItem[]>('guest_tasks', []);
   if (guestTasks.length === 0) return existingUserTasks;
 
-  const existingTitles = new Set(existingUserTasks.map((t) => t.title.trim().toLowerCase()));
-  const toMigrate = guestTasks.filter((gt) => !existingTitles.has(gt.title.trim().toLowerCase()));
   let merged = [...existingUserTasks];
-
-  for (const gt of toMigrate) {
-    const freshId =
-      typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : gt.id;
-    const migrated: TaskItem = { ...gt, id: freshId };
+  for (const gt of guestTasks) {
+    if (merged.some(t => t.id === gt.id)) continue;
+    const migrated = { ...gt, id: isUuid(gt.id) ? gt.id : crypto.randomUUID() };
     merged = [migrated, ...merged];
-    await saveTaskItem(user, migrated, merged);
+    void saveTaskItem(user, migrated, merged);
   }
 
   saveStore('guest_tasks', []);
@@ -1118,86 +1027,51 @@ export async function migrateGuestTasksToUser(user: User, existingUserTasks: Tas
 }
 
 /** 5. Real Pathly `study_rooms`, `room_invites`, `room_members`, `room_messages` (180-day filter) */
-export async function loadUserStudyRooms(user: User): Promise<StudyRoom[]> {
+interface DirectoryRoom {
+  id: string;
+  name: string;
+  capacity: number;
+  members: number;
+  state: 'available' | 'member' | 'pending' | 'approved' | 'declined';
+  rules?: string;
+  version?: number;
+}
+
+export async function loadRoomJoinRequests(user: User) {
   const sb = getSupabaseClient();
-  if (!sb) return [];
-  try {
-    const { data, error } = await sb
-      .from('study_rooms')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(40);
-    if (error) {
-      console.warn('[Focuzzz] study_rooms select error:', error.message);
-      return [];
+  const rooms: StudyRoom[] = [];
+  const outgoing: RoomJoinRequest[] = [];
+  const incoming: RoomJoinRequest[] = [];
+  if (!sb) return { rooms, incoming, outgoing, ok: false };
+  const [directory, requests] = await Promise.all([
+    sb.rpc('room_directory'), sb.rpc('mobile_room_requests'),
+  ]);
+  if (!Array.isArray(directory.data)) return { rooms, incoming, outgoing, ok: false };
+  if (Array.isArray(requests.data)) incoming.push(...requests.data);
+  for (const r of directory.data as DirectoryRoom[]) {
+    rooms.push({ id: r.id, name: r.name, memberCount: r.members, maxMembers: r.capacity,
+      requiresApproval: r.state !== 'member', rules: r.rules, rulesVersion: r.version });
+    if (r.state === 'approved' || r.state === 'pending') {
+      outgoing.push({ id: r.id, roomId: r.id, roomName: r.name, requesterId: user.id,
+        hostId: '', createdAt: '', status: r.state === 'approved' ? 'accepted' : 'pending' });
     }
-    const rows = (data || []) as any[];
-    const hostIds = Array.from(
-      new Set(rows.map((r) => r.owner_id || r.created_by).filter(Boolean).map(String))
-    );
-    const hostMap = new Map<string, { name: string; avatarUrl: string | null }>();
-    if (hostIds.length > 0) {
-      const { data: profs } = await sb
-        .from('profiles')
-        .select('id, display_name, email, avatar_url')
-        .in('id', hostIds);
-      for (const p of (profs || []) as any[]) {
-        hostMap.set(String(p.id), {
-          name: p.display_name || p.full_name || p.username || 'Host',
-          avatarUrl: p.avatar_url || null,
-        });
-      }
-    }
-
-    const roomIds = rows.map((r) => String(r.id));
-    const memberCountMap = new Map<string, number>();
-    if (roomIds.length > 0) {
-      const { data: allMemRows } = await sb
-        .from('room_members')
-        .select('room_id')
-        .in('room_id', roomIds);
-      for (const m of (allMemRows || []) as any[]) {
-        const rid = String(m.room_id);
-        memberCountMap.set(rid, (memberCountMap.get(rid) || 0) + 1);
-      }
-    }
-
-    return rows.map((r: any) => {
-      const hid = r.owner_id || r.created_by ? String(r.owner_id || r.created_by) : undefined;
-      const host = hid ? hostMap.get(hid) : undefined;
-      const rid = String(r.id);
-      const liveCount = memberCountMap.get(rid);
-      return {
-        id: rid,
-        name: r.name || r.title || 'Study Room',
-        inviteCode: r.invite_code || undefined,
-        cat: r.category || r.track || 'Study',
-        memberCount: Math.max(1, liveCount ?? Number(r.member_count ?? 1)),
-        maxMembers: Math.min(MAX_ROOM_MEMBERS, Number(r.max_members ?? MAX_ROOM_MEMBERS)),
-        isPrivate: Boolean(r.is_private),
-        requiresApproval: Boolean(r.requires_approval ?? r.is_private),
-        hostId: hid,
-        hostName: host?.name || (hid === user.id ? 'You' : 'Host'),
-        hostAvatarUrl: host?.avatarUrl || null,
-      };
-    });
-  } catch {
-    return [];
   }
+  return { rooms, incoming, outgoing, ok: true };
 }
 
-/** Persists the current user's membership in `public.room_members` when entering an open room */
-export async function joinRoomMembership(user: User, roomId: string): Promise<void> {
-  if (!roomId || roomId.startsWith('invite-') || roomId.startsWith('room-')) return;
-  await adaptiveWrite(
-    'room_members',
-    'upsert',
-    { room_id: roomId, user_id: user.id, role: 'member' },
-    { onConflict: 'room_id,user_id' }
-  );
+export async function joinRoomMembership(room: StudyRoom) {
+  const sb = getSupabaseClient();
+  if (!sb) return false;
+  if (room.rulesVersion != null) {
+    const { data, error } = await sb.rpc('room_application', {
+      p_room: room.id, p_action: 'finish', p_version: room.rulesVersion,
+    });
+    if (!error && data === 'ok') return true;
+  }
+  const { data } = await sb.rpc('is_room_member', { p_room: room.id });
+  return data === true;
 }
 
-/** Loads all persisted members of a room from `public.room_members` joined with `public.profiles` */
 export async function loadRoomMembersFromDb(
   roomId: string,
   myUserId: string | null
@@ -1209,6 +1083,7 @@ export async function loadRoomMembersFromDb(
       .from('room_members')
       .select('*')
       .eq('room_id', roomId)
+      .eq('status', 'active')
       .limit(MAX_ROOM_MEMBERS);
     if (memErr || !memRows || memRows.length === 0) return [];
 
@@ -1227,18 +1102,15 @@ export async function loadRoomMembersFromDb(
       profMap.set(String(p.id), p);
     }
 
-    const nowMs = Date.now();
     return userIds.map((uid) => {
       const p = profMap.get(uid);
-      const lastSeenMs = p?.last_seen_at ? new Date(p.last_seen_at).getTime() : 0;
-      const recentlyActive = lastSeenMs > 0 && nowMs - lastSeenMs < 5 * 60_000;
       return {
         id: uid,
         userId: uid,
         name: p?.display_name || p?.full_name || p?.username || 'Student',
         sec: 0,
-        active: recentlyActive,
-        mood: recentlyActive ? 'focus' : 'break',
+        active: false,
+        mood: 'break',
         me: myUserId === uid,
         hideRank: false,
         avatarUrl: p?.avatar_url || null,
@@ -1299,227 +1171,50 @@ export function subscribeRoomMembersChanges(roomId: string, onChange: () => void
 }
 
 /** 5b. Owner-Approved Room Join Requests (`room_join_requests`) */
-export async function loadRoomJoinRequests(user: User): Promise<{
-  incoming: RoomJoinRequest[];
-  outgoing: RoomJoinRequest[];
-}> {
+async function roomAction(id: string, action: string, target?: string) {
   const sb = getSupabaseClient();
-  if (!sb) return { incoming: [], outgoing: [] };
-  try {
-    const { data, error } = await sb
-      .from('room_join_requests')
-      .select('*')
-      .limit(100);
-    if (error || !data || data.length === 0) return { incoming: [], outgoing: [] };
-
-    const rows = data as any[];
-    const userIds = Array.from(
-      new Set(rows.map((r) => String(r.requester_id || r.user_id || '')).filter(Boolean))
-    );
-    const roomIds = Array.from(new Set(rows.map((r) => String(r.room_id || '')).filter(Boolean)));
-
-    const [profRes, roomRes] = await Promise.all([
-      userIds.length > 0
-        ? sb.from('profiles').select('id, display_name, email, avatar_url').in('id', userIds)
-        : Promise.resolve({ data: [] }),
-      roomIds.length > 0
-        ? sb.from('study_rooms').select('id, name, created_by').in('id', roomIds)
-        : Promise.resolve({ data: [] }),
-    ]);
-
-    const profMap = new Map<string, { name: string; avatarUrl: string | null }>();
-    for (const p of ((profRes.data || []) as any[])) {
-      profMap.set(String(p.id), {
-        name: p.display_name || (p.email ? String(p.email).split('@')[0] : 'Student'),
-        avatarUrl: p.avatar_url || null,
-      });
-    }
-    const roomMap = new Map<string, { name: string; hostId: string }>();
-    for (const rm of ((roomRes.data || []) as any[])) {
-      roomMap.set(String(rm.id), {
-        name: rm.name || 'Study Room',
-        hostId: String(rm.created_by || ''),
-      });
-    }
-
-    const mapped: RoomJoinRequest[] = rows.map((r) => {
-      const reqUid = String(r.requester_id || r.user_id || '');
-      const rid = String(r.room_id || '');
-      const reqProf = profMap.get(reqUid);
-      const rmInfo = roomMap.get(rid);
-      const rawStatus = r.state || r.status || 'pending';
-      return {
-        id: String(r.id || `${rid}:${reqUid}`),
-        roomId: rid,
-        roomName: rmInfo?.name || 'Study Room',
-        requesterId: reqUid,
-        requesterName: reqProf?.name || 'Student',
-        requesterAvatarUrl: reqProf?.avatarUrl || null,
-        hostId: String(r.host_id || rmInfo?.hostId || ''),
-        status: (rawStatus === 'accepted' || rawStatus === 'rejected' ? rawStatus : 'pending') as
-          | 'pending'
-          | 'accepted'
-          | 'rejected',
-        createdAt: r.created_at || new Date().toISOString(),
-      };
-    });
-
-    return {
-      incoming: mapped.filter((r) => r.hostId === user.id && r.status === 'pending'),
-      outgoing: mapped.filter((r) => r.requesterId === user.id),
-    };
-  } catch (err) {
-    console.warn('[Focuzzz] loadRoomJoinRequests fallback:', err);
-    return { incoming: [], outgoing: [] };
-  }
-}
-
-export async function sendRoomJoinRequest(
-  user: User,
-  room: StudyRoom
-): Promise<{ ok: boolean; error?: string }> {
-  const hostId = room.hostId;
-  const res = await adaptiveWrite('room_join_requests', 'insert', {
-    room_id: room.id,
-    requester_id: user.id,
-    user_id: user.id,
-    ...(hostId ? { host_id: hostId } : {}),
-    state: 'pending',
-    status: 'pending',
+  if (!sb) return { ok: false, error: 'Offline' };
+  const { data, error } = await sb.rpc('room_application', {
+    p_room: id, p_action: action, p_target: target || null,
   });
-  if (res.error) return { ok: false, error: res.error };
-  return { ok: true };
+  return { ok: !error && data === 'ok', error: error?.message || (data === 'ok' ? null : data) };
 }
 
-export async function respondToJoinRequest(
-  user: User,
-  req: RoomJoinRequest,
-  decision: 'accepted' | 'rejected'
-): Promise<{ ok: boolean; error?: string }> {
-  const res = await adaptiveWrite(
-    'room_join_requests',
-    'update',
-    { state: decision, status: decision },
-    { match: { id: req.id } }
-  );
-  if (res.error) return { ok: false, error: res.error };
-  if (decision === 'accepted') {
-    await adaptiveWrite('room_members', 'upsert', { room_id: req.roomId, user_id: req.requesterId, role: 'member' });
-  }
-  return { ok: true };
+export function sendRoomJoinRequest(user: User, room: StudyRoom) {
+  return roomAction(room.id, 'request');
 }
 
-export function subscribeRoomJoinRequests(
-  userId: string,
-  callbacks: {
-    onIncomingRequest: () => void;
-    onOutgoingUpdate: (payload: { roomId: string; status: string }) => void;
-  }
-): () => void {
-  const sb = getSupabaseClient();
-  if (!sb || !userId) return () => { };
-
-  const ch = sb
-    .channel(`focuzzz-room-requests:${userId}`)
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'room_join_requests', filter: `host_id=eq.${userId}` },
-      () => callbacks.onIncomingRequest()
-    )
-    .on(
-      'postgres_changes',
-      { event: 'UPDATE', schema: 'public', table: 'room_join_requests', filter: `requester_id=eq.${userId}` },
-      (payload: any) => {
-        const row = payload?.new;
-        if (row?.room_id && row?.status) {
-          callbacks.onOutgoingUpdate({ roomId: String(row.room_id), status: String(row.status) });
-        }
-      }
-    )
-    .subscribe();
-
-  return () => {
-    sb.removeChannel(ch);
-  };
+export function respondToJoinRequest(user: User, req: RoomJoinRequest, decision: 'accepted' | 'rejected') {
+  return roomAction(req.roomId, decision === 'accepted' ? 'accept' : 'decline', req.requesterId);
 }
 
 export async function createStudyRoom(user: User, name: string): Promise<StudyRoom | null> {
   const sb = getSupabaseClient();
-  if (!sb) return null;
-  try {
-    // Live schema columns: id, name, description, created_by, created_at
-    const { data, error } = await sb
-      .from('study_rooms')
-      .insert({ name, created_by: user.id })
-      .select('*')
-      .single();
-    if (error || !data) {
-      if (error) console.warn('[Focuzzz] createStudyRoom fallback:', error.message);
-      return { id: 'room-' + Date.now(), name, hostId: user.id, memberCount: 1, maxMembers: MAX_ROOM_MEMBERS };
-    }
-    try {
-      await adaptiveWrite('room_members', 'upsert', { room_id: data.id, user_id: user.id, role: 'host' });
-    } catch { }
-    return {
-      id: String(data.id),
-      name: data.name || name,
-      hostId: user.id,
-      inviteCode: data.invite_code || undefined,
-      memberCount: 1,
-      maxMembers: MAX_ROOM_MEMBERS,
-    };
-  } catch {
-    return { id: 'room-' + Date.now(), name, hostId: user.id, memberCount: 1, maxMembers: MAX_ROOM_MEMBERS };
-  }
+  if (!sb || !name.trim()) return null;
+  const { data, error } = await sb.rpc('create_study_room', { p_name: name.trim() });
+  if (error || !data?.roomId) return null;
+  return { id: data.roomId, name: data.room?.name || name.trim(), hostId: user.id,
+    memberCount: 1, maxMembers: data.room?.capacity || MAX_ROOM_MEMBERS };
 }
 
-export async function resolveInviteRoom(user: User, rawCode: string): Promise<StudyRoom | null> {
-  const code = extractInviteCode(rawCode);
-  if (!code || code.length < 4) return null;
+export async function resolveInviteRoom(user: User, rawCode: string, lang: 'ar' | 'en'): Promise<StudyRoom | null> {
   const sb = getSupabaseClient();
-  if (!sb) return null;
-  try {
-    // 1. Strictly validate against real `room_invites` records
-    const { data: inv } = await sb
-      .from('room_invites')
-      .select('room_id, code')
-      .eq('code', code)
-      .maybeSingle();
-    if (inv?.room_id) {
-      const { data: room } = await sb.from('study_rooms').select('*').eq('id', inv.room_id).maybeSingle();
-      if (!room) return null;
-      await adaptiveWrite('room_members', 'upsert', { room_id: inv.room_id, user_id: user.id, role: 'member' });
-      return {
-        id: String(inv.room_id),
-        name: room.name || `Room #${code.slice(0, 8)}`,
-        inviteCode: code,
-        hostId: room.created_by ? String(room.created_by) : undefined,
-        memberCount: Number(room.member_count ?? 1),
-        maxMembers: MAX_ROOM_MEMBERS,
-      };
-    }
-
-    // 2. Also allow joining directly by an exact existing `study_rooms.id` UUID
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(code);
-    if (isUuid) {
-      const { data: room } = await sb.from('study_rooms').select('*').eq('id', code).maybeSingle();
-      if (room) {
-        await adaptiveWrite('room_members', 'upsert', { room_id: room.id, user_id: user.id, role: 'member' });
-        return {
-          id: String(room.id),
-          name: room.name || 'Study Room',
-          inviteCode: code,
-          hostId: room.created_by ? String(room.created_by) : undefined,
-          memberCount: Number(room.member_count ?? 1),
-          maxMembers: MAX_ROOM_MEMBERS,
-        };
-      }
-    }
-  } catch (err) {
-    console.warn('[Focuzzz] resolveInviteRoom error:', err);
+  const code = extractInviteCode(rawCode);
+  if (!sb || !code) return null;
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code));
+  const token = Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('');
+  const { data: room } = await sb.rpc('preview_room_invite', { p_token_hash: token });
+  if (!room?.roomId) return null;
+  if (!room.alreadyMember) {
+    const question = lang === 'ar' ? 'موافق تنضم لغرفة ' : 'Join ';
+    if (!window.confirm(question + room.name + '?\n\n' + (room.rulesText || ''))) return null;
+    const { data, error } = await sb.rpc('join_room_by_invite', {
+      p_token_hash: token, p_accepted_rules_version: room.rulesVersion,
+    });
+    if (error || !data?.roomId) return null;
   }
-  // Never fabricate a fake room for an invalid invite code
-  return null;
+  return { id: room.roomId, name: room.name, memberCount: room.activeMemberCount + (room.alreadyMember ? 0 : 1),
+    maxMembers: room.capacity };
 }
 
 export async function loadRoomMessages180d(roomId: string): Promise<ChatMessage[]> {
@@ -1532,8 +1227,9 @@ export async function loadRoomMessages180d(roomId: string): Promise<ChatMessage[
       .from('room_messages')
       .select('id, room_id, sender_id, body, created_at')
       .eq('room_id', roomId)
+      .is('deleted_at', null)
       .gte('created_at', cutoff)
-      .order('created_at', { ascending: true })
+      .order('created_at', { ascending: false })
       .limit(100);
     if (error || !data) return [];
     const senderIds = Array.from(new Set((data as any[]).map((m) => m.sender_id).filter(Boolean).map(String)));
@@ -1544,7 +1240,7 @@ export async function loadRoomMessages180d(roomId: string): Promise<ChatMessage[
         profMap.set(String(p.id), p.display_name || 'Member');
       }
     }
-    return (data as any[]).map((m) => {
+    return (data as any[]).reverse().map((m) => {
       const d = new Date(m.created_at || Date.now());
       const sid = String(m.sender_id || '');
       return {
@@ -1562,13 +1258,11 @@ export async function loadRoomMessages180d(roomId: string): Promise<ChatMessage[
   }
 }
 
-export async function persistRoomMessage(user: User, roomId: string, content: string): Promise<void> {
-  if (roomId.startsWith('invite-') || roomId.startsWith('room-')) return;
-  await adaptiveWrite('room_messages', 'insert', {
-    room_id: roomId,
-    sender_id: user.id,
-    body: content,
-  });
+export async function persistRoomMessage(user: User, roomId: string, content: string) {
+  const sb = getSupabaseClient();
+  if (!sb || !content.trim()) return null;
+  const { data, error } = await sb.rpc('post_room_message', { p_room: roomId, p_body: content.trim() });
+  return error || !data?.id ? null : String(data.id);
 }
 
 export interface FriendSearchResult {
@@ -1605,7 +1299,7 @@ export async function loadRealFriends(user: User): Promise<FriendItem[]> {
 
     const activeRows = (data as any[]).filter((f) => {
       const st = f.state || f.status || 'pending';
-      return st !== 'declined' && st !== 'rejected' && st !== 'blocked';
+      return st === 'accepted' || st === 'pending';
     });
     if (activeRows.length === 0) return [];
 
@@ -1748,7 +1442,7 @@ export async function addFriendByHandle(
         const { error: updErr } = await sb
           .from('friendships')
           .update({ state: 'accepted', accepted_at: new Date().toISOString() })
-          .eq('id', existing.id);
+          .eq('id', existing.id).eq('state', 'pending').neq('requested_by', user.id).select('id').single();
         if (updErr) return { ok: false, error: updErr.message };
         return { ok: true, autoAccepted: true };
       }
@@ -1780,8 +1474,8 @@ export async function respondToFriendRequest(
       const { error } = await sb
         .from('friendships')
         .update({ state: 'accepted', accepted_at: new Date().toISOString() })
-        .eq('id', friendshipId)
-        .or(`user_low_id.eq.${user.id},user_high_id.eq.${user.id}`);
+        .eq('id', friendshipId).eq('state', 'pending').neq('requested_by', user.id)
+        .or(`user_low_id.eq.${user.id},user_high_id.eq.${user.id}`).select('id').single();
       if (error) return { ok: false, error: error.message };
       return { ok: true };
     }
@@ -1789,7 +1483,7 @@ export async function respondToFriendRequest(
       .from('friendships')
       .delete()
       .eq('id', friendshipId)
-      .or(`user_low_id.eq.${user.id},user_high_id.eq.${user.id}`);
+      .or(`user_low_id.eq.${user.id},user_high_id.eq.${user.id}`).select('id').single();
     if (error) return { ok: false, error: error.message };
     return { ok: true };
   } catch (err: any) {
@@ -1884,20 +1578,21 @@ export function subscribeGlobalFriendsPresence(
 /** 7. Real Uploaded / Community Courses + Bi-Directional Supabase `courses` & `course_progress` Sync */
 export function loadCommunityCourses(user: User | null): CommunityCourse[] {
   const own = loadStore<CommunityCourse[]>(user ? `courses_${user.id}` : 'guest_courses', []);
-  const pub = loadStore<CommunityCourse[]>('public_courses_shared', []);
+  const pub = loadStore<CommunityCourse[]>('public_courses_shared', []).filter(c => c.isPublic).map(c => ({ ...c, enrolled: false }));
   const map = new Map<string, CommunityCourse>();
-  for (const c of [...own, ...pub]) map.set(c.id, c);
+  for (const c of [...pub, ...own]) map.set(c.id, c);
   return Array.from(map.values());
 }
 
 export function saveCommunityCourses(user: User | null, list: CommunityCourse[]): void {
   saveStore(user ? `courses_${user.id}` : 'guest_courses', list);
-  const pubOnly = list.filter((c) => c.isPublic);
+  const pubOnly = list.filter((c) => c.isPublic).map(c => ({ ...c, enrolled: false }));
   saveStore('public_courses_shared', pubOnly);
 }
 
 export async function loadSyncedCourses(user: User | null): Promise<CommunityCourse[]> {
   const local = loadCommunityCourses(user);
+  const revision = user && revisions.get(user.id);
   const sb = getSupabaseClient();
   if (!sb) return local;
 
@@ -1913,11 +1608,16 @@ export async function loadSyncedCourses(user: User | null): Promise<CommunityCou
         : Promise.resolve({ data: null, error: null }),
     ]);
 
-    if (cErr || !courseRows) return local;
+    if (cErr || !courseRows) return loadCommunityCourses(user);
 
-    const enrolledSet = new Set<string>();
-    for (const p of ((progRes?.data || []) as any[])) {
-      if (p.enrolled || p.completed) enrolledSet.add(String(p.course_id));
+    if (user && revisions.get(user.id) !== revision) return loadCommunityCourses(user);
+    const enrollment = new Map<string, boolean>();
+    if (!user || progRes.error) {
+      for (const course of local) enrollment.set(course.id, course.enrolled);
+    }
+    for (const row of progRes.data || []) enrollment.set(String(row.course_id), !!row.enrolled);
+    if (user) {
+      for (const w of queue(user.id)) if (w.kind === 'progress') enrollment.set(w.id, w.enrolled);
     }
 
     const remote: CommunityCourse[] = (courseRows as any[]).map((r) => ({
@@ -1927,28 +1627,24 @@ export async function loadSyncedCourses(user: User | null): Promise<CommunityCou
       cat: r.category || r.cat || 'Study',
       author: String(r.author_name || r.author || 'Focuzzz Community').replace(/Pathly/gi, 'Focuzzz'),
       isPublic: r.is_public !== false,
-      enrolled: enrolledSet.has(String(r.id)) || Boolean(user && r.user_id === user.id),
+      enrolled: enrollment.get(String(r.id)) ?? Boolean(user && r.user_id === user.id),
       dur: r.duration || r.dur || 'YouTube',
       url: r.youtube_url || r.url || '',
       videoId: r.video_id || '',
       res: r.resource_url || r.res || undefined,
     }));
 
-    const map = new Map<string, CommunityCourse>();
-    for (const c of [...local, ...remote]) map.set(c.id, c);
-    const merged = Array.from(map.values());
-    saveCommunityCourses(user, merged);
-    return merged;
+    saveCommunityCourses(user, remote);
+    return remote;
   } catch (err) {
     console.warn('[Focuzzz] loadSyncedCourses fallback:', err);
     return local;
   }
 }
 
-export async function publishSyncedCourse(user: User | null, course: CommunityCourse): Promise<void> {
-  if (!user) return;
+export async function publishSyncedCourse(user: User | null, course: CommunityCourse): Promise<boolean> {
   const sb = getSupabaseClient();
-  if (!sb) return;
+  if (!sb || !user) return false;
   const { error } = await sb.from('courses').upsert(
     {
       id: course.id,
@@ -1965,27 +1661,12 @@ export async function publishSyncedCourse(user: User | null, course: CommunityCo
     },
     { onConflict: 'id' }
   );
-  if (error) {
-    console.warn('[Focuzzz] courses upsert notice (run supabase/sync_web_and_mobile.sql if missing):', error.message);
-  }
+  return !error;
 }
 
 export async function syncCourseProgress(user: User | null, courseId: string, enrolled: boolean): Promise<void> {
   if (!user) return;
-  const sb = getSupabaseClient();
-  if (!sb) return;
-  const { error } = await sb.from('course_progress').upsert(
-    {
-      user_id: user.id,
-      course_id: courseId,
-      enrolled,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: 'user_id,course_id' }
-  );
-  if (error) {
-    console.warn('[Focuzzz] course_progress upsert notice:', error.message);
-  }
+  await enqueue(user, { kind: 'progress', id: courseId, enrolled });
 }
 
 /**
@@ -2042,14 +1723,14 @@ export function subscribeToStudyRoom(
   myPresence: RoomPresencePayload,
   callbacks: {
     onPresenceSync: (peers: RoomPresencePayload[]) => void;
-    onChatBroadcast: (msg: ChatMessage) => void;
+    onChatBroadcast: () => void;
     onWarmthBroadcast: (fromName: string, toName: string) => void;
     onCapacityExceeded?: () => void;
   }
 ): {
   channel: RealtimeChannel | null;
   updatePresence: (patch: Partial<RoomPresencePayload>) => void;
-  broadcastChat: (msg: ChatMessage) => void;
+  broadcastChat: () => void;
   broadcastWarmth: (fromName: string, toName: string) => void;
   unsubscribe: () => void;
 } {
@@ -2081,8 +1762,8 @@ export function subscribeToStudyRoom(
       }
       callbacks.onPresenceSync(allPeers.slice(0, MAX_ROOM_MEMBERS));
     })
-    .on('broadcast', { event: 'room_chat' }, ({ payload }) => {
-      if (payload) callbacks.onChatBroadcast(payload);
+    .on('broadcast', { event: 'room_chat' }, () => {
+      callbacks.onChatBroadcast();
     })
     .on('broadcast', { event: 'room_warmth' }, ({ payload }) => {
       if (payload) callbacks.onWarmthBroadcast(payload.fromName, payload.toName);
@@ -2099,8 +1780,8 @@ export function subscribeToStudyRoom(
       currentPresence = { ...currentPresence, ...patch };
       channel.track(currentPresence).catch(() => { });
     },
-    broadcastChat: (msg) => {
-      channel.send({ type: 'broadcast', event: 'room_chat', payload: msg }).catch(() => { });
+    broadcastChat: () => {
+      channel.send({ type: 'broadcast', event: 'room_chat', payload: {} }).catch(() => { });
     },
     broadcastWarmth: (fromName, toName) => {
       channel

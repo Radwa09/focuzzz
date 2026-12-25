@@ -16,7 +16,8 @@ import {
   createStudyRoom,
   deleteTaskItem,
   deleteUserAccountData,
-  ensureUserProfileSynced,
+  flushPending,
+  pendingCount,
   extractInviteCode,
   joinRoomMembership,
   loadCommunityCourses,
@@ -29,7 +30,6 @@ import {
   loadSyncedCourses,
   loadTasks,
   loadUserProfile,
-  loadUserStudyRooms,
   logActivityEvent,
   mergeRoomMembers,
   migrateGuestSessionsToUser,
@@ -50,7 +50,6 @@ import {
   signOutUser,
   subscribeFriendshipsChanges,
   subscribeGlobalFriendsPresence,
-  subscribeRoomJoinRequests,
   subscribeRoomMembersChanges,
   subscribeToStudyRoom,
   subscribeUserRealtimeSync,
@@ -64,9 +63,8 @@ import {
   PersistedTimerState,
   WakeLockController,
   acquireScreenWakeLock,
-  cancelAllTimerNotifications,
-  cancelOngoingTimerNotification,
-  cancelSessionCompletionNotification,
+  syncTimerNotifications,
+  completeTimerNotification,
   clearPersistedTimer,
   computeTimerSnapshot,
   dispatchFocusNotification,
@@ -74,16 +72,13 @@ import {
   ensureNotificationChannel,
   formatDurationHuman,
   loadPersistedTimer,
-  playCozyChime,
   requestNotificationPermission,
   savePersistedTimer,
-  scheduleSessionCompletionNotification,
   setNotificationAccentColor,
-  showOngoingTimerNotification,
 } from '@/lib/focusEngine';
 import { loadStore, saveStore } from '@/lib/storage';
 import { syncFocusBlockerLang, syncFocusBlockerSession } from '@/lib/focusBlocker';
-import { FOCUZZZ_WEB_ORIGIN, getSupabaseClient } from '@/lib/supabase';
+import { FOCUZZZ_WEB_ORIGIN, NATIVE_CALLBACK, getSupabaseClient } from '@/lib/supabase';
 import {
   AuthMode,
   ChatMessage,
@@ -132,6 +127,11 @@ export function FocuzzzApp() {
 
   // Match SSR default ('obsidian' / 'en'); clientHydrated gates first UI paint until <head> theme+lang are adopted in useLayoutEffect
   const [clientReady, setClientReady] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
+  const [pendingWrites, setPendingWrites] = useState(0);
+  const currentUid = useRef<string | null | undefined>(undefined);
+  const hydration = useRef(0);
   const [isOnline, setIsOnline] = useState(true);
   const [theme, setTheme] = useState<ThemeKey>('obsidian');
   const [lang, setLang] = useState<LangKey>('en');
@@ -180,6 +180,8 @@ export function FocuzzzApp() {
   });
   const wakeLockRef = useRef<WakeLockController | null>(null);
   const finishingRef = useRef(false);
+  const finishedAt = useRef<number | null>(null);
+  const finishLatest = useRef<() => void>(() => {});
   const pendingDeletesRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   // 100% Real Data State (Zero Hardcoded Dummy Arrays)
@@ -225,6 +227,8 @@ export function FocuzzzApp() {
   const [dbRoomMembers, setDbRoomMembers] = useState<RoomMember[]>([]);
   const [livePeers, setLivePeers] = useState<RoomPresencePayload[]>([]);
   const [chatMsgs, setChatMsgs] = useState<ChatMessage[]>([]);
+  const chatRef = useRef<ChatMessage[]>([]);
+  useLayoutEffect(() => { chatRef.current = chatMsgs; }, [chatMsgs]);
   const [friends, setFriends] = useState<FriendItem[]>([]);
   const [friendPresenceMap, setFriendPresenceMap] = useState<Record<string, FriendLivePresence>>({});
   const [privacy, setPrivacy] = useState<PrivacySettings>({
@@ -297,7 +301,14 @@ export function FocuzzzApp() {
 
   const isGuest = !supaUser;
   const L = TXT[lang];
-  const focusStats = useMemo(() => computeFocusStats(sessions, dailyGoalMin), [sessions, dailyGoalMin]);
+  const [today, setToday] = useState(() => new Date().toDateString());
+  useEffect(() => {
+    const refreshDate = () => setToday(new Date().toDateString());
+    const id = setInterval(refreshDate, 60000);
+    document.addEventListener('visibilitychange', refreshDate);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', refreshDate); };
+  }, []);
+  const focusStats = useMemo(() => computeFocusStats(sessions, dailyGoalMin), [sessions, dailyGoalMin, today]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -325,55 +336,61 @@ export function FocuzzzApp() {
   };
 
   const hydrateUserData = async (u: User | null) => {
+    const seq = ++hydration.current;
+    const stale = () => seq !== hydration.current || currentUid.current !== (u?.id ?? null);
     if (!u) {
       setUserName(loadStore<string>('guest_name', ''));
       setPhotoUrl(loadStore<string | null>('guest_photo', null));
       setAvatarIdx(loadStore<number>('guest_av', 0));
       setIsAdmin(false);
       setDailyGoalMin(loadStore<number>('guest_daily_goal', DEFAULT_DAILY_GOAL_MINUTES) || DEFAULT_DAILY_GOAL_MINUTES);
-      setSessions(await loadStudySessions(null));
-      setTasks(await loadTasks(null));
-      setCourses(await loadSyncedCourses(null));
+      setSessions(loadStore('guest_sessions', []));
+      setTasks(loadStore('guest_tasks', []));
+      setCourses(loadCommunityCourses(null));
       setRooms([]);
       setActiveRoom(null);
       setFriends([]);
       setChatMsgs([]);
-      const { track, skills } = await loadPathlyTrackAndSkills(null);
+      const [catalog, { track, skills }] = await Promise.all([loadSyncedCourses(null), loadPathlyTrackAndSkills(null)]);
+      if (stale()) return;
+      setCourses(catalog);
       setLiveTrack(track);
       setLiveSkills(skills);
       return;
     }
 
-    // Guaranteed profile row sync + heartbeat on login/open
-    await ensureUserProfileSynced(u);
-    sendActiveHeartbeat(u);
-
-    const [profile, sess, userTasks, syncedCourses, userRooms, joinReqs, userFriends, pathlyData] = await Promise.all([
+    setTasks(loadStore(`tasks_${u.id}`, []));
+    setSessions(loadStore(`sessions_${u.id}`, []));
+    setCourses(loadCommunityCourses(u));
+    setDailyGoalMin(loadStore(`daily_goal_${u.id}`, DEFAULT_DAILY_GOAL_MINUTES));
+    void flushPending(u);
+    const [profile, sess, userTasks, catalog, joinReqs, userFriends, pathlyData] = await Promise.all([
       loadUserProfile(u),
       loadStudySessions(u),
       loadTasks(u),
       loadSyncedCourses(u),
-      loadUserStudyRooms(u),
       loadRoomJoinRequests(u),
       loadRealFriends(u),
       loadPathlyTrackAndSkills(u),
     ]);
 
+    if (stale()) return;
     // Migrate any tasks created in Guest mode right before signing in (once, deduplicated)
-    const syncedTasks = await migrateGuestTasksToUser(u, userTasks);
+    const syncedTasks = await migrateGuestTasksToUser(u, loadStore(`tasks_${u.id}`, userTasks));
 
     setUserName(profile.displayName);
     setPhotoUrl(profile.avatarUrl || null);
     setAvatarIdx(profile.avatarIdx);
     setIsAdmin(Boolean(profile.isAdmin));
-    setDailyGoalMin(profile.dailyGoalMinutes);
     const migrated = await migrateGuestSessionsToUser(u, sess);
-    setSessions(migrated.sessions);
+    if (stale()) return;
+    setSessions(loadStore(`sessions_${u.id}`, migrated.sessions));
     setDailyGoalMin(loadStore<number>(`daily_goal_${u.id}`, profile.dailyGoalMinutes) || profile.dailyGoalMinutes);
     if (migrated.migratedCount > 0) {
       showToast(TXT[lang].guestMigratedToast.replace('{n}', String(migrated.migratedCount)));
     }
-    setTasks(syncedTasks);
+    if (stale()) return;
+    setTasks(loadStore(`tasks_${u.id}`, syncedTasks));
 
     if (loggedLoginRef.current !== u.id) {
       loggedLoginRef.current = u.id;
@@ -383,11 +400,11 @@ export function FocuzzzApp() {
         userAvatarUrl: profile.avatarUrl,
       });
     }
-    setCourses(syncedCourses);
-    setRooms(userRooms);
+    setCourses(loadStore(`courses_${u.id}`, catalog));
+    setRooms(joinReqs.rooms);
     setIncomingRequests(joinReqs.incoming);
     setOutgoingRequests(joinReqs.outgoing);
-    if (userRooms.length > 0 && !activeRoom) setActiveRoom(userRooms[0]);
+
     setFriends(userFriends);
     setLiveTrack(pathlyData.track);
     setLiveSkills(pathlyData.skills);
@@ -442,7 +459,7 @@ export function FocuzzzApp() {
     setIsOnline(navigator.onLine);
     const goOnline = () => {
       setIsOnline(true);
-      if (supaUser) hydrateUserData(supaUser);
+      void hydrateUserData(supaUser);
     };
     const goOffline = () => setIsOnline(false);
     window.addEventListener('online', goOnline);
@@ -453,37 +470,88 @@ export function FocuzzzApp() {
     };
   }, [supaUser]);
 
-  // 1. Parse ?invite=... and subscribe to Supabase Auth
   useEffect(() => {
+    const refresh = () => setPendingWrites(supaUser ? pendingCount(supaUser.id) : 0);
+    refresh();
+    window.addEventListener('focuzzz-sync', refresh);
+    return () => window.removeEventListener('focuzzz-sync', refresh);
+  }, [supaUser?.id]);
 
-    if (typeof window !== 'undefined') {
-      const code = extractInviteCode(window.location.search);
-      if (code) setPendingInvite(code);
-    }
-
+  // Supabase sends INITIAL_SESSION on subscribe. Avoid a concurrent getSession and duplicate migrations.
+  useEffect(() => {
+    const invite = new URLSearchParams(window.location.search).get('invite');
+    if (invite) setPendingInvite(extractInviteCode(invite));
     const sb = getSupabaseClient();
     if (!sb) {
-      hydrateUserData(null);
+      currentUid.current = null;
+      setAuthReady(true);
+      void hydrateUserData(null);
       return;
     }
-
-    sb.auth.getSession().then(({ data }) => {
-      const u = data.session?.user ?? null;
-      setSupaUser(u);
-      if (u) setAuth('app');
-      hydrateUserData(u);
-    });
-
-    const { data: sub } = sb.auth.onAuthStateChange((_event, session) => {
+    let deferred: ReturnType<typeof setTimeout>;
+    const { data: sub } = sb.auth.onAuthStateChange((event, session) => {
       const u = session?.user ?? null;
+      const uid = u?.id ?? null;
+      if (event === 'PASSWORD_RECOVERY') setRecovering(true);
+      if (currentUid.current === uid && event !== 'INITIAL_SESSION') return;
+      const previous = currentUid.current;
+      currentUid.current = uid;
       setSupaUser(u);
-      if (u) setAuth('app');
-      hydrateUserData(u);
+      setAuthReady(true);
+      if (previous && previous !== uid) {
+        resetActiveTimer('up');
+        setTab('focus');
+        setUserName(''); setPhotoUrl(null); setIsAdmin(false);
+        setAvatarIdx(0); setDailyGoalMin(DEFAULT_DAILY_GOAL_MINUTES);
+        setSessions([]); setTasks([]); setCourses([]); setRooms([]); setFriends([]);
+        setActiveRoom(null); setChatMsgs([]); setIncomingRequests([]); setOutgoingRequests([]);
+        setLiveSkills([]); setLiveTrack(null); setFriendPresenceMap({});
+        setActiveTaskId(null); setActiveSkill(null); setMiniPlayer(null);
+        setTopBanner(null); setReceipt(null); setUndoTask(null); setOpenSkill(null);
+        setRoomsModalOpen(false); setFriendsModalOpen(false); setUploadCourseOpen(false);
+        if (event !== 'PASSWORD_RECOVERY') setRecovering(false);
+        loggedLoginRef.current = null;
+      }
+      if (u) {
+        setTasks(loadStore(`tasks_${u.id}`, []));
+        setSessions(loadStore(`sessions_${u.id}`, []));
+        setAuth('app');
+        try { window.localStorage.removeItem('focuzzz_guest_mode'); } catch {}
+      } else if (event === 'SIGNED_OUT' || previous) {
+        setAuthInitialView('welcome');
+        setAuth('login');
+      }
+      if (!u) {
+        setTasks(loadStore('guest_tasks', []));
+        setSessions(loadStore('guest_sessions', []));
+      }
+      // Run additional SDK calls outside the auth callback lock.
+      clearTimeout(deferred);
+      deferred = setTimeout(() => void hydrateUserData(u), 0);
     });
-
     return () => {
+      clearTimeout(deferred);
       sub.subscription.unsubscribe();
     };
+  }, []);
+
+  useEffect(() => {
+    const sb = getSupabaseClient();
+    if (!sb || !Capacitor.isNativePlatform()) return;
+    let disposed = false;
+    let lastCode = '';
+    const open = async (raw?: string) => {
+      if (!raw || disposed || !raw.startsWith(NATIVE_CALLBACK + '?')) return;
+      const code = new URL(raw).searchParams.get('code');
+      if (!code || code === lastCode) return;
+      lastCode = code;
+      const { error } = await sb.auth.exchangeCodeForSession(code);
+      if (disposed) return;
+      if (error) showToast(langRef.current === 'ar' ? 'الرابط غير صالح. اطلب رابطًا جديدًا.' : 'Link expired. Request a new link.');
+    };
+    const handle = CapApp.addListener('appUrlOpen', e => void open(e.url));
+    void CapApp.getLaunchUrl().then(launch => open(launch?.url));
+    return () => { disposed = true; void handle.then(h => h.remove()); };
   }, []);
 
   // 2. Auto-join pending ?invite=... once authenticated
@@ -491,8 +559,10 @@ export function FocuzzzApp() {
     if (supaUser && pendingInvite) {
       const code = pendingInvite;
       setPendingInvite(null);
-      resolveInviteRoom(supaUser, code).then((room) => {
-        if (!room) return;
+      resolveInviteRoom(supaUser, code, lang).then((room) => {
+        if (currentUid.current !== supaUser.id) return;
+        if (!room) return showToast(lang === 'ar' ? 'تعذّر فتح الدعوة' : 'Could not open invite');
+        history.replaceState(null, '', location.pathname);
         setActiveRoom(room);
         setRooms((prev) => (prev.some((r) => r.id === room.id) ? prev : [room, ...prev]));
         setTab('lounge');
@@ -524,94 +594,54 @@ export function FocuzzzApp() {
   useEffect(() => {
     if (!supaUser) return;
     const u = supaUser;
+    let disposed = false;
     let lastSyncAt = 0;
 
     const refreshAll = async (force = false) => {
       const now = Date.now();
-      if (!force && now - lastSyncAt < 4000) return;
+      if (!navigator.onLine || (!force && now - lastSyncAt < 4000)) return;
       lastSyncAt = now;
-      const [profile, sess, userTasks, syncedCourses] = await Promise.all([
+      void flushPending(u);
+      const [profile, sess, userTasks, catalog] = await Promise.all([
         loadUserProfile(u),
         loadStudySessions(u),
         loadTasks(u),
         loadSyncedCourses(u),
       ]);
+      if (disposed) return;
+      setIsAdmin(profile.isAdmin === true);
       setUserName(profile.displayName);
       setPhotoUrl(profile.avatarUrl || null);
       setDailyGoalMin(profile.dailyGoalMinutes);
-      const migrated = await migrateGuestSessionsToUser(u, sess);
-    setSessions(migrated.sessions);
-    setDailyGoalMin(loadStore<number>(`daily_goal_${u.id}`, profile.dailyGoalMinutes) || profile.dailyGoalMinutes);
-    if (migrated.migratedCount > 0) {
-      showToast(TXT[lang].guestMigratedToast.replace('{n}', String(migrated.migratedCount)));
-    }
-      setTasks(userTasks);
-      setCourses(syncedCourses);
+      setSessions(loadStore(`sessions_${u.id}`, sess));
+      setTasks(loadStore(`tasks_${u.id}`, userTasks));
+      setCourses(loadStore(`courses_${u.id}`, catalog));
     };
 
     const unsub = subscribeUserRealtimeSync(u.id, {
       onSessionsChange: () => {
-        loadStudySessions(u).then(setSessions);
+        loadStudySessions(u).then(rows => { if (!disposed) setSessions(rows); });
       },
       onProfileChange: () => {
         loadUserProfile(u).then((p) => {
+          if (disposed) return;
+          setIsAdmin(p.isAdmin === true);
           setUserName(p.displayName);
           setPhotoUrl(p.avatarUrl || null);
           setDailyGoalMin(p.dailyGoalMinutes);
         });
       },
       onTasksChange: () => {
-        loadTasks(u).then(setTasks);
+        loadTasks(u).then(rows => { if (!disposed) setTasks(rows); });
       },
       onCoursesChange: () => {
-        loadSyncedCourses(u).then(setCourses);
-      },
-    });
-
-    const unsubReqs = subscribeRoomJoinRequests(u.id, {
-      onIncomingRequest: () => {
-        loadRoomJoinRequests(u).then((res) => {
-          setIncomingRequests(res.incoming);
-          setOutgoingRequests(res.outgoing);
-          if (res.incoming.length > 0) {
-            const latest = res.incoming[0];
-            showBanner({
-              type: 'friend',
-              text:
-                lang === 'ar'
-                  ? `🔔 ${latest.requesterName || 'طالب'} يطلب الانضمام لغرفة «${latest.roomName}»`
-                  : `🔔 ${latest.requesterName || 'A student'} requested to join “${latest.roomName}”`,
-            });
-          }
-        });
-      },
-      onOutgoingUpdate: ({ roomId, status }) => {
-        loadRoomJoinRequests(u).then((res) => {
-          setIncomingRequests(res.incoming);
-          setOutgoingRequests(res.outgoing);
-        });
-        if (status === 'accepted') {
-          loadUserStudyRooms(u).then((allRooms) => {
-            setRooms(allRooms);
-            const target = allRooms.find((r) => r.id === roomId);
-            if (target) {
-              setActiveRoom(target);
-              setTab('lounge');
-              showBanner({
-                type: 'friend',
-                text:
-                  lang === 'ar'
-                    ? `✨ تمت الموافقة! انضممتِ الآن لغرفة «${target.name}»`
-                    : `✨ Request accepted! You entered “${target.name}”`,
-              });
-            }
-          });
-        }
+        loadSyncedCourses(u).then(rows => { if (!disposed) setCourses(rows); });
       },
     });
 
     const unsubFriendsDb = subscribeFriendshipsChanges(u.id, () => {
       loadRealFriends(u).then((nextFriends) => {
+        if (disposed) return;
         setFriends((prev) => {
           const prevIncomingIds = new Set(
             prev.filter((f) => f.friendshipStatus === 'pending_incoming').map((f) => f.id)
@@ -650,8 +680,8 @@ export function FocuzzzApp() {
         name: userName || u.email?.split('@')[0] || 'Student',
         avatarUrl: photoUrl,
         status: initialFriendStatus,
-        roomId: activeRoom?.id || null,
-        roomName: activeRoom?.name || null,
+        roomId: privacy.broadcastLive ? activeRoom?.id : null,
+        roomName: privacy.broadcastLive ? activeRoom?.name : null,
         startedAt: initialFriendStatus === 'studying' ? Date.now() : undefined,
       },
       (map) => {
@@ -737,8 +767,8 @@ export function FocuzzzApp() {
     window.addEventListener('focus', onWinFocus);
 
     return () => {
+      disposed = true;
       unsub();
-      unsubReqs();
       unsubFriendsDb();
       friendsPresence.unsubscribe();
       friendsPresenceRef.current = null;
@@ -747,6 +777,33 @@ export function FocuzzzApp() {
       window.removeEventListener('focus', onWinFocus);
     };
   }, [supaUser?.id]);
+
+  useEffect(() => {
+    if (!supaUser || (tab !== 'lounge' && !roomsModalOpen)) return;
+    let disposed = false;
+    let busy = false;
+    const refresh = async () => {
+      if (busy || document.hidden || !navigator.onLine) return;
+      busy = true;
+      const result = await loadRoomJoinRequests(supaUser);
+      busy = false;
+      if (disposed || !result.ok) return;
+      setRooms(result.rooms);
+      setIncomingRequests(result.incoming);
+      setOutgoingRequests(result.outgoing);
+      setActiveRoom(active => active && result.rooms.some(r => r.id === active.id && !r.requiresApproval) ? active : null);
+    };
+    void refresh();
+    const interval = setInterval(refresh, 15000);
+    window.addEventListener('online', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      disposed = true;
+      clearInterval(interval);
+      window.removeEventListener('online', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [supaUser?.id, tab, roomsModalOpen]);
 
   // 4. Load 180-day room chat & subscribe to Supabase Realtime Presence/Broadcast for activeRoom
   useEffect(() => {
@@ -759,13 +816,34 @@ export function FocuzzzApp() {
       return;
     }
 
-    // Persist membership in `room_members` (if open) and load all persisted room members + 180d chat
+    let disposed = false;
+    setChatMsgs([]);
+    setDbRoomMembers([]);
+    setLivePeers([]);
     const refreshRoomMembers = () => {
-      loadRoomMembersFromDb(activeRoom.id, supaUser.id).then(setDbRoomMembers);
+      loadRoomMembersFromDb(activeRoom.id, supaUser.id).then(rows => {
+        if (!disposed) setDbRoomMembers(rows);
+      });
     };
-    joinRoomMembership(supaUser, activeRoom.id).then(refreshRoomMembers);
+    refreshRoomMembers();
     const unsubMembers = subscribeRoomMembersChanges(activeRoom.id, refreshRoomMembers);
-    loadRoomMessages180d(activeRoom.id).then(setChatMsgs);
+    const refreshChat = () => {
+      if (document.hidden || !navigator.onLine) return;
+      const initial = new Set(chatRef.current.map(m => m.id));
+      void loadRoomMessages180d(activeRoom.id).then(history => {
+        if (disposed || !history.length) return;
+        setChatMsgs(live => {
+          const known = new Map(live.map(message => [message.id, message]));
+          // Keep newer broadcasts that arrived while the history request was in flight.
+          const recent = live.filter(message => !initial.has(message.id) && !history.some(h => h.id === message.id));
+          return [...history.map(message => known.get(message.id) || message), ...recent].slice(-100);
+        });
+      });
+    };
+    refreshChat();
+    const chatPoll = setInterval(refreshChat, 20000);
+    window.addEventListener('online', refreshChat);
+    document.addEventListener('visibilitychange', refreshChat);
 
     const myName = userName || supaUser.email?.split('@')[0] || TXT[lang].you;
     const sub = subscribeToStudyRoom(
@@ -775,14 +853,15 @@ export function FocuzzzApp() {
         name: myName,
         avatarUrl: photoUrl,
         avatarIdx,
-        status: run && privacy.broadcastLive ? 'studying' : 'break',
-        elapsedSec: elapsed,
+        status: run && sessionType === 'focus' && privacy.broadcastLive ? 'studying' : 'break',
+        elapsedSec: privacy.broadcastLive && sessionType === 'focus' ? elapsed : 0,
         hideRank: privacy.hideRank,
-        taskTitle: activeTaskId ? tasks.find((t) => t.id === activeTaskId)?.title || '' : '',
+        taskTitle: privacy.broadcastLive && activeTaskId ? tasks.find((t) => t.id === activeTaskId)?.title || '' : '',
         joinedAt: Date.now(),
       },
       {
         onPresenceSync: (peers) => {
+          if (disposed) return;
           setLivePeers(peers);
           const joinKey = `${supaUser.id}:${activeRoom.id}`;
           if (loggedRoomJoinRef.current !== joinKey && peers.length > 0) {
@@ -799,12 +878,7 @@ export function FocuzzzApp() {
             });
           }
         },
-        onChatBroadcast: (msg) => {
-          setChatMsgs((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-          if (!(runRef.current && autoMuteRef.current)) {
-            showToast(`💬 ${msg.senderName}: ${msg.text || '🎟️'}`);
-          }
-        },
+        onChatBroadcast: refreshChat,
         onWarmthBroadcast: (fromName, toName) => {
           if (!(runRef.current && autoMuteRef.current)) {
             showToast(`✦ ${fromName} → ${toName}`);
@@ -816,6 +890,10 @@ export function FocuzzzApp() {
 
     realtimeRef.current = sub;
     return () => {
+      disposed = true;
+      clearInterval(chatPoll);
+      window.removeEventListener('online', refreshChat);
+      document.removeEventListener('visibilitychange', refreshChat);
       unsubMembers();
       sub.unsubscribe();
       realtimeRef.current = null;
@@ -825,14 +903,15 @@ export function FocuzzzApp() {
   // Update Realtime presence when desk-lamp status, photo, hideRank, or active task changes
   useEffect(() => {
     realtimeRef.current?.updatePresence({
+      name: userName || L.you,
       avatarUrl: photoUrl,
       avatarIdx,
-      status: run && privacy.broadcastLive ? 'studying' : 'break',
-      elapsedSec: elapsed,
+      status: run && sessionType === 'focus' && privacy.broadcastLive ? 'studying' : 'break',
+      elapsedSec: privacy.broadcastLive && sessionType === 'focus' ? elapsed : 0,
       hideRank: privacy.hideRank,
-      taskTitle: activeTaskId ? tasks.find((t) => t.id === activeTaskId)?.title || '' : '',
+      taskTitle: privacy.broadcastLive && activeTaskId ? tasks.find((t) => t.id === activeTaskId)?.title || '' : '',
     });
-  }, [run, privacy.broadcastLive, privacy.hideRank, activeTaskId, photoUrl, avatarIdx]);
+  }, [run, sessionType, privacy.broadcastLive, privacy.hideRank, activeTaskId, photoUrl, avatarIdx, userName]);
 
   // Keep global Friends Live Presence in sync with focus state & active room
   const focusStartedStampRef = useRef<number | undefined>(undefined);
@@ -854,9 +933,9 @@ export function FocuzzzApp() {
       name: userName || supaUser.email?.split('@')[0] || 'Student',
       avatarUrl: photoUrl,
       status,
-      roomId: activeRoom?.id || null,
-      roomName: activeRoom?.name || null,
-      taskTitle: activeTaskId ? tasks.find((t) => t.id === activeTaskId)?.title || '' : activeSkill || '',
+      roomId: privacy.broadcastLive ? activeRoom?.id : null,
+      roomName: privacy.broadcastLive ? activeRoom?.name : null,
+      taskTitle: privacy.broadcastLive && activeTaskId ? tasks.find((t) => t.id === activeTaskId)?.title || '' : privacy.broadcastLive ? activeSkill || '' : '',
       startedAt: focusStartedStampRef.current,
     });
   }, [supaUser, run, sessionType, privacy.broadcastLive, activeRoom, activeTaskId, activeSkill, userName, photoUrl]);
@@ -895,7 +974,6 @@ export function FocuzzzApp() {
 
   // 5. Hydrate persisted timestamp timer on mount (survives reloads & device sleep)
   useEffect(() => {
-    cancelOngoingTimerNotification().catch(() => {});
     const saved = loadPersistedTimer();
     if (!saved) return;
     timerStateRef.current = saved;
@@ -917,22 +995,29 @@ export function FocuzzzApp() {
     } else {
       setRun(saved.run);
       setStopped(saved.stopped);
-      if (saved.run && saved.mode !== 'up' && saved.targetDurationMs !== null) {
-        const remMs = Math.max(1000, saved.targetDurationMs - snap.totalElapsedMs);
-        scheduleSessionCompletionNotification(
-          Date.now() + remMs,
-          TXT[lang].sessionCompleteTitle,
-          TXT[lang].sessionCompleteBody
-        ).catch(() => {});
-      }
     }
   }, []);
+
+  const notificationTask = tasks.find(t => t.id === activeTaskId)?.title || activeSkill || '';
+  const refreshNotification = (hidden: boolean) => {
+    const current = timerStateRef.current;
+    if (!current.run) return;
+    const label = tasksRef.current.find(t => t.id === current.activeTaskId)?.title || current.activeSkill || '';
+    void syncTimerNotifications(current, langRef.current, label, hidden);
+  };
+
+  // Android keeps one silent clock visible, including during foreground study.
+  // Web cards are snapshots and are shown only while away.
+  useEffect(() => {
+    if (authReady && auth === 'app' && run) refreshNotification(document.hidden);
+  }, [authReady, auth, run, mode, sessionType, notificationTask, lang, theme]);
 
   // Helper: update persisted timer state & sync React UI
   const commitTimerState = (next: PersistedTimerState) => {
     timerStateRef.current = next;
     savePersistedTimer(next);
     const snap = computeTimerSnapshot(next, Date.now());
+    setElapsed(snap.elapsedSec);
     setMode(next.mode);
     setRun(next.run);
     setStopped(next.stopped);
@@ -975,53 +1060,15 @@ export function FocuzzzApp() {
       wasInterrupted: reset ? false : cur.wasInterrupted,
     });
 
-    isBackgroundedRef.current = false;
-    cancelOngoingTimerNotification().catch(() => {});
-
-    // Once permission check/dialog resolves, schedule exact completion alarm (and ongoing banner if backgrounded)
-    permPromise
-      .then((granted) => {
-        if (!granted) return;
-        const latest = timerStateRef.current;
-        if (!latest.run) return;
-        const snap = computeTimerSnapshot(latest, Date.now());
-        if (latest.mode !== 'up' && latest.targetDurationMs !== null) {
-          const remainingMs = Math.max(1000, latest.targetDurationMs - snap.totalElapsedMs);
-          scheduleSessionCompletionNotification(
-            Date.now() + remainingMs,
-            TXT[lang].sessionCompleteTitle,
-            TXT[lang].sessionCompleteBody
-          ).catch(() => {});
-        } else {
-          cancelSessionCompletionNotification().catch(() => {});
-        }
-
-        if (isBackgroundedRef.current || (typeof document !== 'undefined' && document.hidden)) {
-          const taskLabel =
-            (latest.activeTaskId ? tasksRef.current.find((t) => t.id === latest.activeTaskId)?.title : '') ||
-            latest.activeSkill ||
-            (lang === 'ar' ? 'تركيز حر' : 'Free Focus');
-          const endTs =
-            latest.mode !== 'up' && latest.targetDurationMs !== null
-              ? Date.now() + Math.max(1000, latest.targetDurationMs - snap.totalElapsedMs)
-              : null;
-          showOngoingTimerNotification({
-            lang,
-            taskLabel,
-            mode: latest.mode,
-            sessionType: latest.sessionType,
-            elapsedSec: snap.elapsedSec,
-            endTimestampMs: endTs,
-          }).catch(() => {});
-        }
-      })
-      .catch(() => {});
+    void permPromise.then(granted => {
+      if (granted && timerStateRef.current.startTime === now) refreshNotification(document.hidden);
+    });
   };
 
   const pauseActiveTimer = () => {
     const cur = timerStateRef.current;
     if (!cur.run) return;
-    cancelAllTimerNotifications().catch(() => {});
+    void syncTimerNotifications(null, langRef.current, '', false);
     const snap = computeTimerSnapshot(cur, Date.now());
     commitTimerState({
       ...cur,
@@ -1033,8 +1080,8 @@ export function FocuzzzApp() {
   };
 
   const resetActiveTimer = (nextMode: TimerMode = mode) => {
+    if (!finishingRef.current) void syncTimerNotifications(null, langRef.current, '', false);
     finishingRef.current = false;
-    cancelAllTimerNotifications().catch(() => {});
     clearPersistedTimer();
     const targetMs = nextMode === 'up' ? null : nextMode * 60_000;
     timerStateRef.current = {
@@ -1108,7 +1155,7 @@ export function FocuzzzApp() {
 
   // Battery-friendly 1000ms timestamp-delta ticker (pauses UI interval completely while document.hidden)
   useEffect(() => {
-    if (auth !== 'app') return;
+    if (auth !== 'app' || !authReady) return;
 
     const tickFromClock = (fromResume = false) => {
       const cur = timerStateRef.current;
@@ -1119,7 +1166,8 @@ export function FocuzzzApp() {
 
       if (snap.finished && !finishingRef.current) {
         finishingRef.current = true;
-        cancelAllTimerNotifications().catch(() => {});
+        finishedAt.current = (cur.startTime ?? Date.now()) + (cur.targetDurationMs ?? 0) - cur.pausedElapsedMs;
+        void completeTimerNotification(cur, langRef.current);
         commitTimerState({
           ...cur,
           run: false,
@@ -1127,17 +1175,10 @@ export function FocuzzzApp() {
           startTime: null,
           pausedElapsedMs: cur.targetDurationMs ?? snap.totalElapsedMs,
         });
-        playCozyChime();
-        if (!fromResume || !Capacitor.isNativePlatform()) {
-          dispatchFocusNotification(TXT[lang].sessionCompleteTitle, TXT[lang].sessionCompleteBody, {
-            tag: 'focuzzz-complete',
-            urgent: true,
-          });
-        }
         if (fromResume) {
           showToast(TXT[lang].autoFinishedToast);
         }
-        handleFinishTask();
+        finishLatest.current();
       }
     };
 
@@ -1164,36 +1205,7 @@ export function FocuzzzApp() {
       isBackgroundedRef.current = true;
       stopTicker();
       const cur = timerStateRef.current;
-      if (cur.run) {
-        const snap = computeTimerSnapshot(cur, Date.now());
-        if (!snap.finished) {
-          const taskLabel =
-            (cur.activeTaskId ? tasksRef.current.find((t) => t.id === cur.activeTaskId)?.title : '') ||
-            cur.activeSkill ||
-            (lang === 'ar' ? 'تركيز حر' : 'Free Focus');
-          const endTimestampMs =
-            cur.mode !== 'up' && cur.targetDurationMs !== null
-              ? Date.now() + Math.max(1000, cur.targetDurationMs - snap.totalElapsedMs)
-              : null;
-
-          showOngoingTimerNotification({
-            lang,
-            taskLabel,
-            mode: cur.mode,
-            sessionType: cur.sessionType,
-            elapsedSec: snap.elapsedSec,
-            endTimestampMs,
-          }).catch(() => {});
-
-          if (endTimestampMs !== null) {
-            scheduleSessionCompletionNotification(
-              endTimestampMs,
-              TXT[lang].sessionCompleteTitle,
-              TXT[lang].sessionCompleteBody
-            ).catch(() => {});
-          }
-        }
-      }
+      if (cur.run) refreshNotification(true);
 
       // Gentle local notification reminder if user leaves/backgrounds app while a lesson video is unfinished
       const activeVid = miniPlayerRef.current;
@@ -1214,7 +1226,7 @@ export function FocuzzzApp() {
       }
 
       // Optional Strict Focus Lock (OFF by default): only remind/log if user opted in
-      if (cur.run && strictFocusLockRef.current) {
+      if (cur.run && cur.sessionType === 'focus' && strictFocusLockRef.current) {
         const updated: PersistedTimerState = {
           ...cur,
           interruptions: cur.interruptions + 1,
@@ -1232,8 +1244,8 @@ export function FocuzzzApp() {
 
     const handleForegrounded = () => {
       isBackgroundedRef.current = false;
-      cancelOngoingTimerNotification().catch(() => {});
       tickFromClock(true);
+      refreshNotification(false);
       startTicker();
       const cur = timerStateRef.current;
       if (cur.run && keepAwake && !wakeLockRef.current) {
@@ -1252,9 +1264,7 @@ export function FocuzzzApp() {
     };
 
     const handleWindowFocus = () => {
-      isBackgroundedRef.current = false;
-      cancelOngoingTimerNotification().catch(() => {});
-      tickFromClock(true);
+      if (!document.hidden) handleForegrounded();
     };
 
     if (!document.hidden) startTicker();
@@ -1262,6 +1272,7 @@ export function FocuzzzApp() {
     window.addEventListener('focus', handleWindowFocus);
 
     // Native Android/Capacitor appStateChange hook for reliable background/foreground detection
+    let disposed = false;
     let capListenerHandle: { remove: () => Promise<void> } | null = null;
     if (Capacitor.isNativePlatform()) {
       CapApp.addListener('appStateChange', ({ isActive }) => {
@@ -1269,7 +1280,8 @@ export function FocuzzzApp() {
         else handleForegrounded();
       })
         .then((h) => {
-          capListenerHandle = h;
+          if (disposed) void h.remove();
+          else capListenerHandle = h;
         })
         .catch(() => {});
     }
@@ -1281,9 +1293,10 @@ export function FocuzzzApp() {
       stopTicker();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('focus', handleWindowFocus);
+      disposed = true;
       capListenerHandle?.remove().catch(() => {});
     };
-  }, [auth, lang, keepAwake]);
+  }, [auth, authReady, lang, keepAwake]);
 
   const roomMembers: RoomMember[] = useMemo(
     () =>
@@ -1460,24 +1473,34 @@ export function FocuzzzApp() {
   };
 
   const handleStartTask = (task: TaskItem) => {
+    if (activeTaskId === task.id && stopped) {
+      setTab('focus');
+      startOrResumeTimer();
+      return;
+    }
+    if (elapsed > 0 && !window.confirm(lang === 'ar' ? 'بدء مهمة جديدة هيلغي الوقت الحالي. تكمّل؟' : 'Discard the current timer and start this task?')) return;
     setActiveTaskId(task.id);
     setActiveSkill(null);
     setTab('focus');
     startOrResumeTimer({ nextMode: 'up', resetElapsed: true, taskId: task.id, skill: null });
   };
 
-  const handleFinishTask = async () => {
-    const activeLessonObj = miniPlayer || resolveActiveLesson();
+  const handleFinishTask = (automatic = false) => {
+    const cur = timerStateRef.current;
+    if (!automatic && finishingRef.current) return;
+    let markDone = cur.sessionType !== 'break';
+    const activeLessonObj = markDone ? resolveActiveLesson() : null;
     if (activeLessonObj?.videoId) {
       const vp = videoProgressMap[activeLessonObj.videoId];
       const pct = vp?.percent ?? 0;
       const done = Boolean(vp?.completed || pct >= 90);
       if (!done) {
         showVideoLockedHint(pct);
-        return;
+        if (!automatic) return;
+        markDone = false;
       }
     }
-    const cur = timerStateRef.current;
+    finishingRef.current = automatic;
     const snap = computeTimerSnapshot(cur, Date.now());
     const durationSeconds = Math.max(0, snap.elapsedSec);
     const loggedMin = Math.floor(durationSeconds / 60);
@@ -1487,12 +1510,11 @@ export function FocuzzzApp() {
     const title = activeTask
       ? activeTask.title
       : skillLabel || (cur.mode === 'up' ? L.countUp : `${cur.mode}m Pomodoro`);
-    if (activeTask) {
+    if (markDone && activeTask) {
       const updatedTask = { ...activeTask, done: true };
       const nextTasks = tasks.map((t) => (t.id === activeTask.id ? updatedTask : t));
       setTasks(nextTasks);
-      const { error: tErr } = await saveTaskItem(supaUser, updatedTask, nextTasks);
-      if (tErr) console.warn('[Focuzzz] Task completion sync warning:', tErr);
+      void saveTaskItem(supaUser, updatedTask, nextTasks);
     }
 
     // Never inflate focus: sessions under 60s are not logged (task is still marked done above if applicable)
@@ -1504,16 +1526,18 @@ export function FocuzzzApp() {
       return;
     }
 
-    const { sessions: updatedSessions, dbError } = await recordStudySession(supaUser, {
-      id: 'sess-' + Date.now(),
+    const record: FocusSessionRecord = {
+      id: crypto.randomUUID(),
       title,
       durationSeconds,
       durationMin: loggedMin,
       sessionType: isBreak ? 'break' : 'focus',
       taskId: activeTask?.id,
       skill: activeTask?.skill || skillLabel || undefined,
-      completedAt: new Date().toISOString(),
-    });
+      completedAt: new Date(automatic && finishedAt.current ? finishedAt.current : Date.now()).toISOString(),
+    };
+    void recordStudySession(supaUser, record);
+    const updatedSessions = [record, ...sessions];
     setSessions(updatedSessions);
     if (isBreak) {
       resetActiveTimer(cur.mode);
@@ -1522,7 +1546,6 @@ export function FocuzzzApp() {
       showToast(L.breakDone);
       return;
     }
-    if (dbError) console.warn('[Focuzzz] Session cloud sync notice:', dbError);
     if (supaUser) {
       logActivityEvent(supaUser, {
         eventType: 'focus_session_completed',
@@ -1547,15 +1570,23 @@ export function FocuzzzApp() {
     });
   };
 
+  finishLatest.current = () => handleFinishTask(true);
+
   const handleDeleteTask = (id: string) => {
     const target = tasksRef.current.find((t) => t.id === id);
     if (!target) return;
-    setTasks(tasksRef.current.filter((t) => t.id !== id));
-    const owner = supaUser;
+    if (target.id === activeTaskId) {
+      if (elapsed > 0 && !window.confirm(lang === 'ar' ? 'حذف المهمة هيلغي المؤقت الحالي. تكمّل؟' : 'Delete this task and discard its timer?')) return;
+      resetActiveTimer('up');
+      setActiveTaskId(null);
+      setActiveSkill(null);
+    }
+    const next = tasksRef.current.filter(t => t.id !== id);
+    setTasks(next);
+    void deleteTaskItem(supaUser, id, next);
     const timer = setTimeout(() => {
       pendingDeletesRef.current.delete(id);
-      deleteTaskItem(owner, id, tasksRef.current.filter((t) => t.id !== id));
-      setUndoTask((cur) => (cur?.id === id ? null : cur));
+      setUndoTask(cur => cur?.id === id ? null : cur);
     }, 5000);
     pendingDeletesRef.current.set(id, timer);
     setUndoTask(target);
@@ -1566,20 +1597,64 @@ export function FocuzzzApp() {
     const pending = pendingDeletesRef.current.get(undoTask.id);
     if (pending) clearTimeout(pending);
     pendingDeletesRef.current.delete(undoTask.id);
-    setTasks([undoTask, ...tasksRef.current.filter((t) => t.id !== undoTask.id)]);
+    const next = [undoTask, ...tasksRef.current.filter(t => t.id !== undoTask.id)];
+    setTasks(next);
+    void saveTaskItem(supaUser, undoTask, next);
     setUndoTask(null);
   };
 
   const handleChangeDailyGoal = (min: number) => {
-    const clamped = Math.max(15, Math.min(720, Math.round(min)));
+    const clamped = Math.max(5, Math.min(480, Math.round(min)));
     setDailyGoalMin(clamped);
-    updateUserDailyGoal(supaUser, clamped);
-    showToast(L.goalSavedToast);
+    void updateUserDailyGoal(supaUser, clamped).then(() => {
+      if (!supaUser || !pendingCount(supaUser.id)) showToast(L.goalSavedToast);
+    });
+  };
+
+  const enterRoom = async (room: StudyRoom, approved = false) => {
+    if (!supaUser) return;
+    const accepted = outgoingRequests.find(r => r.roomId === room.id)?.status === 'accepted';
+    if (room.requiresApproval && room.hostId !== supaUser.id && !approved && !accepted) {
+      setRoomsModalOpen(false);
+      setTab('lounge');
+      showToast(lang === 'ar' ? 'اطلب الانضمام من قائمة الغرف' : 'Request access in the room directory');
+      return;
+    }
+    if (room.rules && !window.confirm((lang === 'ar' ? 'موافق على قواعد الغرفة؟' : 'Accept the room rules?') + '\n\n' + room.rules)) return;
+    const ok = await joinRoomMembership(room);
+    if (currentUid.current !== supaUser.id) return;
+    if (!ok) return showToast(lang === 'ar' ? 'تعذّر دخول الغرفة. حاول تاني.' : 'Could not enter this room. Try again.');
+    const joined = { ...room, requiresApproval: false, rules: undefined, rulesVersion: undefined };
+    setRooms(prev => prev.map(r => r.id === room.id ? joined : r));
+    setActiveRoom(joined);
+    setLoungeSeg('members');
+    setRoomsModalOpen(false);
+    setTab('lounge');
+    showToast(L.joinOk.replace('{r}', room.name));
+  };
+
+  const sendChat = async (msg: ChatMessage, body: string) => {
+    if (!supaUser || !activeRoom) return false;
+    const sub = realtimeRef.current;
+    const id = await persistRoomMessage(supaUser, activeRoom.id, body);
+    if (sub !== realtimeRef.current) return false;
+    if (!id) {
+      showToast(lang === 'ar' ? 'تعذّر الإرسال. حاول تاني.' : 'Message not sent. Please retry.');
+      return false;
+    }
+    const saved = { ...msg, id };
+    setChatMsgs(prev => prev.some(m => m.id === id) ? prev : [...prev, saved]);
+    sub?.broadcastChat();
+    return true;
   };
 
   const handleShareReceipt = () => {
     if (!receipt) return;
-    requireAuth('lounge', () => {
+    requireAuth('lounge', async () => {
+      if (!activeRoom) {
+        showToast(lang === 'ar' ? 'ادخل غرفة الأول علشان تشارك الجلسة' : 'Join a room before sharing your session');
+        return;
+      }
       const newMsg: ChatMessage = {
         id: 'c-' + Date.now(),
         userId: supaUser?.id,
@@ -1589,11 +1664,7 @@ export function FocuzzzApp() {
         time: receipt.time,
         ticket: { title: receipt.title, min: receipt.min, streak: receipt.streak },
       };
-      setChatMsgs((prev) => [...prev, newMsg]);
-      realtimeRef.current?.broadcastChat(newMsg);
-      if (supaUser && activeRoom) {
-        persistRoomMessage(supaUser, activeRoom.id, `🎟️ ${receipt.title} (${receipt.min}m)`);
-      }
+      if (!await sendChat(newMsg, `🎟️ ${receipt.title} (${receipt.min}m)`)) return;
       setReceipt(null);
       setTab('lounge');
       setLoungeSeg('chat');
@@ -1605,11 +1676,11 @@ export function FocuzzzApp() {
     try {
       window.localStorage.removeItem('focuzzz_guest_mode');
     } catch { }
-    setSupaUser(user);
+
     if (name) setUserName(name);
     setAuth('app');
     setAuthGateOpen(false);
-    hydrateUserData(user);
+
 
     if (pendingAction === 'lounge') setTab('lounge');
     else if (pendingAction === 'friends') setFriendsModalOpen(true);
@@ -1618,12 +1689,12 @@ export function FocuzzzApp() {
   };
 
   const handleUpdateAvatar = async (url: string | null, idx: number) => {
-    setPhotoUrl(url);
-    setAvatarIdx(idx);
     if (supaUser) {
       const { error } = await updateUserAvatar(supaUser, url, idx);
-      showToast(error ? `${L.photoSavedToast} (${error})` : L.photoSavedToast);
+      if (!error) { setPhotoUrl(url); setAvatarIdx(idx); }
+      showToast(error ? (lang === 'ar' ? 'تعذّر مزامنة الصورة' : 'Photo sync failed') : L.photoSavedToast);
     } else {
+      setPhotoUrl(url); setAvatarIdx(idx);
       saveStore('guest_photo', url);
       saveStore('guest_av', idx);
       showToast(L.photoSavedToast);
@@ -1633,8 +1704,8 @@ export function FocuzzzApp() {
   const handleUploadAvatarFile = async (file: File) => {
     if (supaUser) {
       const { avatarUrl, error } = await uploadAndSaveAvatarFile(supaUser, file, avatarIdx);
-      if (avatarUrl) setPhotoUrl(avatarUrl);
-      showToast(error ? `${L.photoSavedToast} (${error})` : L.photoSavedToast);
+      if (avatarUrl && !error) setPhotoUrl(avatarUrl);
+      showToast(error ? (lang === 'ar' ? 'تعذّر مزامنة الصورة' : 'Photo sync failed') : L.photoSavedToast);
     } else {
       const reader = new FileReader();
       reader.onload = () => {
@@ -1648,6 +1719,29 @@ export function FocuzzzApp() {
     }
   };
 
+  useLayoutEffect(() => { mainScrollRef.current?.scrollTo(0, 0); }, [tab]);
+
+  const backAction = useRef<() => void>(() => {});
+  backAction.current = () => {
+    if (recovering) setRecovering(false);
+    else if (authGateOpen) setAuthGateOpen(false);
+    else if (themeSheetOpen) setThemeSheetOpen(false);
+    else if (uploadCourseOpen) setUploadCourseOpen(false);
+    else if (friendsModalOpen) setFriendsModalOpen(false);
+    else if (roomsModalOpen) setRoomsModalOpen(false);
+    else if (openSkill) setOpenSkill(null);
+    else if (receipt) setReceipt(null);
+    else if (run && !miniPlayer) showToast(L.holdToExit);
+    else if (tab !== 'focus') setTab('focus');
+    else if (miniPlayer) setMiniPlayer(null);
+    else void CapApp.minimizeApp();
+  };
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    const listener = CapApp.addListener('backButton', () => backAction.current());
+    return () => { void listener.then(h => h.remove()); };
+  }, []);
+
   const navItems: Array<{ k: TabKey; label: string; d: string }> = [
     { k: 'focus', label: L.nav.focus, d: 'M12 6v6l4 2 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z' },
     { k: 'tasks', label: L.nav.tasks, d: 'M9 6h11 M9 12h11 M9 18h11 M4.5 6l1 1 2-2 M4.5 12l1 1 2-2 M4.5 18l1 1 2-2' },
@@ -1658,7 +1752,7 @@ export function FocuzzzApp() {
 
   const myFriendCode = supaUser ? `@${userName || supaUser.email?.split('@')[0] || supaUser.id.slice(0, 8)}` : '—';
 
-  if (!clientReady) {
+  if (!clientReady || !authReady) {
     return (
       <div className="pwa-stage">
         <div className="pwa-shell flex flex-col" />
@@ -1669,6 +1763,7 @@ export function FocuzzzApp() {
   return (
     <div className="pwa-stage">
       <div className={`pwa-shell flex flex-col ${run && tab === 'focus' ? 'sanctuary' : ''}`}>
+        {recovering && <RecoveryForm lang={lang} onClose={() => setRecovering(false)} />}
         {/* Top Drop-Down Dynamic Notification Banner (100% theme-coordinated) */}
         {topBanner && (
           <div className="absolute top-safe-banner left-3 right-3 z-50">
@@ -1687,16 +1782,10 @@ export function FocuzzzApp() {
                 <button
                   type="button"
                   onClick={() => {
-                    const target = rooms.find((r) => r.id === topBanner.roomId) || {
-                      id: topBanner.roomId!,
-                      name: topBanner.roomName!,
-                      memberCount: 1,
-                      maxMembers: 50,
-                    };
-                    setActiveRoom(target);
-                    setTab('lounge');
+                    const target = rooms.find(r => r.id === topBanner.roomId);
                     setTopBanner(null);
-                    showToast(L.joinOk.replace('{r}', target.name));
+                    if (target) void enterRoom(target);
+                    else setRoomsModalOpen(true);
                   }}
                   className="primary-btn h-7 px-2.5 rounded-lg text-[10.5px] font-bold shrink-0 cursor-pointer"
                 >
@@ -1776,6 +1865,15 @@ export function FocuzzzApp() {
                   </button>
                 </div>
               )}
+              {isOnline && pendingWrites > 0 && (
+                <div className="card-panel flex items-center justify-between gap-3 rounded-2xl mb-3 px-3 text-xs" role="status">
+                  <span>{lang === 'ar' ? `في انتظار المزامنة (${pendingWrites})` : `${pendingWrites} pending changes`}</span>
+                  <button className="min-h-11 bg-transparent font-bold" style={{color: 'var(--a2)'}}
+                    onClick={() => supaUser && void flushPending(supaUser)}>
+                    {lang === 'ar' ? 'مزامنة' : 'Sync now'}
+                  </button>
+                </div>
+              )}
               {/* Keep FocusTab mounted while a lesson video is active so switching to Pulse/Settings (e.g. to toggle Strict Focus Lock) never unmounts or exits the video */}
               {(tab === 'focus' || miniPlayer !== null) && (
                 <div className={tab === 'focus' ? 'block' : 'hidden'}>
@@ -1825,6 +1923,8 @@ export function FocuzzzApp() {
                   onWarnUnfinishedExit={handleWarnUnfinishedExit}
                   onCloseMiniPlayer={() => setMiniPlayer(null)}
                   onSelectMode={(m) => {
+                    if (m === mode) return;
+                    if (elapsed && !window.confirm(lang === 'ar' ? 'تغيير المدة هيلغي الوقت الحالي. تكمّل؟' : 'Change duration and discard elapsed time?')) return;
                     resetActiveTimer(m);
                   }}
                   onToggleRun={() => {
@@ -1838,7 +1938,7 @@ export function FocuzzzApp() {
                     resetActiveTimer(mode);
                     showToast(L.restarted);
                   }}
-                  onFinishTask={handleFinishTask}
+                  onFinishTask={() => handleFinishTask()}
                   onToggleLofi={() => setLofi((v) => !v)}
                   onChangeAmbientVol={setAmbientVol}
                   onSelectMood={(m) => {
@@ -1932,10 +2032,7 @@ export function FocuzzzApp() {
                   onToggleRanks={() => setHideAllRanks((v) => !v)}
                   onOpenRooms={() => setRoomsModalOpen(true)}
                   onOpenFriends={() => requireAuth('friends', () => setFriendsModalOpen(true))}
-                  onEnterRoom={(rm) => {
-                    setActiveRoom(rm);
-                    showToast(L.joinOk.replace('{r}', rm.name));
-                  }}
+                  onEnterRoom={enterRoom}
                   onRequestJoinRoom={async (rm) => {
                     if (!supaUser) return;
                     const res = await sendRoomJoinRequest(supaUser, rm);
@@ -1955,6 +2052,7 @@ export function FocuzzzApp() {
                   onRespondJoinRequest={async (req, decision) => {
                     if (!supaUser) return;
                     const res = await respondToJoinRequest(supaUser, req, decision);
+                    if (!res.ok) return showToast(lang === 'ar' ? 'تعذّر تحديث الطلب' : 'Could not update request');
                     if (res.ok) {
                       const updated = await loadRoomJoinRequests(supaUser);
                       setIncomingRequests(updated.incoming);
@@ -1974,7 +2072,7 @@ export function FocuzzzApp() {
                     realtimeRef.current?.broadcastWarmth(userName || L.you, n);
                     showToast(L.warmSent.replace('{n}', n));
                   }}
-                  onSendChat={(text) => {
+                  onSendChat={async (text) => {
                     const d = new Date();
                     const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
                     const msg: ChatMessage = {
@@ -1986,14 +2084,12 @@ export function FocuzzzApp() {
                       time,
                       text,
                     };
-                    setChatMsgs((prev) => [...prev, msg]);
-                    realtimeRef.current?.broadcastChat(msg);
-                    if (supaUser && activeRoom) persistRoomMessage(supaUser, activeRoom.id, text);
+                    return sendChat(msg, text);
                   }}
                   onJoinFriendRoom={(roomId, roomName) => {
                     const existing = rooms.find((r) => r.id === roomId);
-                    setActiveRoom(existing || { id: roomId, name: roomName, memberCount: 1, maxMembers: 50 });
-                    showToast(L.joinOk.replace('{r}', roomName));
+                    if (existing) void enterRoom(existing);
+                    else setRoomsModalOpen(true);
                   }}
                   onRespondFriendRequest={async (friendshipId, action) => {
                     if (!supaUser) return;
@@ -2032,7 +2128,7 @@ export function FocuzzzApp() {
                       return;
                     }
                     const newTask: TaskItem = {
-                      id: 'task-' + Date.now(),
+                      id: crypto.randomUUID(),
                       title: c.title,
                       tag: 'study',
                       min: 45,
@@ -2050,7 +2146,7 @@ export function FocuzzzApp() {
                       return;
                     }
                     const newTask: TaskItem = {
-                      id: 'task-' + Date.now(),
+                      id: crypto.randomUUID(),
                       title: ls.title[lang],
                       tag: 'study',
                       min: 30,
@@ -2096,22 +2192,12 @@ export function FocuzzzApp() {
                   onOpenThemeSheet={() => setThemeSheetOpen(true)}
                   onPickLang={setLang}
                   onSignOut={async () => {
-                    resetActiveTimer('up');
-                    try {
-                      window.localStorage.removeItem('focuzzz_guest_mode');
-                    } catch { }
-                    if (supaUser) {
-                      await signOutUser();
-                      setSupaUser(null);
-                      setAuthInitialView('welcome');
-                    } else {
-                      setAuthInitialView('form');
-                    }
-                    setAuth('login');
+                    if (!supaUser) { openSignInForm(); return; }
+                    const error = await signOutUser();
+                    if (error) showToast(lang === 'ar' ? 'تعذّر تسجيل الخروج. حاول تاني.' : 'Sign out failed. Try again.');
                   }}
                   onOpenWebsite={openFocuzzzWebsite}
                   onDeleteAccount={async () => {
-                    resetActiveTimer('up');
                     if (supaUser) {
                       const res = await deleteUserAccountData(supaUser);
                       if (!res.ok) return res;
@@ -2120,12 +2206,13 @@ export function FocuzzzApp() {
                       const keys: string[] = [];
                       for (let i = 0; i < window.localStorage.length; i++) {
                         const k = window.localStorage.key(i);
-                        if (k && (k.startsWith('fz_pwa_') || k === 'focuzzz_guest_mode' || k.startsWith('focuzzz_'))) {
+                        if (k && (k.startsWith('fz_pwa_guest_') || k === 'focuzzz_guest_mode' || k === 'fz_pwa_video_progress_guest')) {
                           keys.push(k);
                         }
                       }
                       keys.forEach((k) => window.localStorage.removeItem(k));
                     }
+                    resetActiveTimer('up');
                     setTasks([]);
                     setSessions([]);
                     setRooms([]);
@@ -2163,7 +2250,7 @@ export function FocuzzzApp() {
             )}
 
             {/* Floating Bottom 5-Tab Navigation Bar */}
-            {!run && (
+            {(!run || miniPlayer) && (
             <nav
               aria-label="Primary"
               className="absolute bottom-nav-safe z-30 p-1.5 rounded-[22px] flex items-center gap-1"
@@ -2182,7 +2269,7 @@ export function FocuzzzApp() {
                     type="button"
                     data-nav={t.k}
                     aria-current={on ? 'page' : undefined}
-                    onClick={() => setTab(t.k)}
+                    onClick={() => { setTab(t.k); mainScrollRef.current?.scrollTo(0, 0); }}
                     className="press flex-1 min-w-0 min-h-[48px] px-1 rounded-[16px] flex flex-col items-center justify-center gap-0.5 border-0 cursor-pointer"
                     style={{
                       background: on ? 'var(--soft)' : 'transparent',
@@ -2265,13 +2352,14 @@ export function FocuzzzApp() {
             applyThemeImmediate(t);
             setThemeSheetOpen(false);
           }}
-          onPublishCourse={(c) => {
-            const next = [c, ...courses];
+          onPublishCourse={async (c) => {
+            if (!await publishSyncedCourse(supaUser, c)) return false;
+            const next = [c, ...courses.filter(course => course.id !== c.id)];
             setCourses(next);
             saveCommunityCourses(supaUser, next);
-            publishSyncedCourse(supaUser, c);
             setUploadCourseOpen(false);
             showToast(L.courseAdded);
+            return true;
           }}
           onSearchFriends={async (query) => {
             if (!supaUser) return [];
@@ -2312,15 +2400,10 @@ export function FocuzzzApp() {
           onCopyFriendCode={() => {
             navigator.clipboard?.writeText(myFriendCode).catch(() => { });
           }}
-          onJoinRoom={(room) => {
-            setActiveRoom(room);
-            setRoomsModalOpen(false);
-            setTab('lounge');
-            showToast(L.joinOk.replace('{r}', room.name));
-          }}
+          onJoinRoom={enterRoom}
           onJoinInvite={async (raw) => {
             if (!supaUser) return;
-            const room = await resolveInviteRoom(supaUser, raw);
+            const room = await resolveInviteRoom(supaUser, raw, lang);
             if (!room) {
               showToast(
                 lang === 'ar'
@@ -2336,14 +2419,18 @@ export function FocuzzzApp() {
             showToast(L.inviteJoinedToast.replace('{c}', (room.inviteCode || room.name).slice(0, 12)));
           }}
           onCreateRoom={async (name) => {
-            if (!supaUser) return;
+            if (!supaUser) return false;
             const created = await createStudyRoom(supaUser, name);
-            if (!created) return;
+            if (!created) {
+              showToast(lang === 'ar' ? 'تعذّر إنشاء الغرفة. راجع الاتصال.' : 'Could not create room. Check your connection.');
+              return false;
+            }
             setActiveRoom(created);
             setRooms((prev) => [created, ...prev]);
             setRoomsModalOpen(false);
             setTab('lounge');
             showToast(L.joinOk.replace('{r}', created.name));
+            return true;
           }}
           onStartSkill={(sk) => {
             setActiveSkill(sk.title);
@@ -2358,7 +2445,7 @@ export function FocuzzzApp() {
               return;
             }
             const newTask: TaskItem = {
-              id: 'task-' + Date.now(),
+              id: crypto.randomUUID(),
               title: sk.title,
               tag: 'study',
               min: 35,
@@ -2395,9 +2482,9 @@ export function FocuzzzApp() {
 
         {/* Toast Pill (100% theme-coordinated) */}
         {toast && (
-          <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-50 pointer-events-none max-w-[90%]">
+          <div role="status" className="absolute bottom-24 left-1/2 -translate-x-1/2 z-[90] pointer-events-none w-max max-w-[90%]">
             <div
-              className="card-panel anim-up px-4 py-2 rounded-full text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap"
+              className="card-panel anim-up px-4 py-2 rounded-full text-xs font-bold inline-flex items-center gap-2 whitespace-normal break-words"
               style={{
                 background: 'var(--surface)',
                 color: 'var(--ink)',
@@ -2411,6 +2498,37 @@ export function FocuzzzApp() {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+
+function RecoveryForm({ lang, onClose }: { lang: LangKey; onClose: () => void }) {
+  const ar = lang === 'ar';
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  return (
+    <div role="dialog" aria-modal="true" className="absolute inset-0 z-[100] grid place-items-center bg-black/70 p-5">
+      <form className="card-panel rounded-3xl p-5 grid gap-4 w-full" onSubmit={async event => {
+        event.preventDefault();
+        const values = new FormData(event.currentTarget);
+        const password = String(values.get('password'));
+        if (password !== values.get('confirm')) return setError(ar ? 'كلمتا المرور مختلفتان' : 'Passwords do not match');
+        setBusy(true);
+        const res = await getSupabaseClient()?.auth.updateUser({ password });
+        setBusy(false);
+        if (!res || res.error) setError(ar ? 'تعذّر الحفظ. جرّب رابطًا جديدًا.' : 'Could not save. Try a new reset link.');
+        else onClose();
+      }}>
+        <h2 className="font-bold">{ar ? 'كلمة مرور جديدة' : 'Set a new password'}</h2>
+        {['password', 'confirm'].map((name, i) =>
+          <input key={name} name={name} type="password" required minLength={8} autoComplete="new-password"
+            placeholder={i ? (ar ? 'تأكيد كلمة المرور' : 'Confirm password') : (ar ? '٨ أحرف على الأقل' : 'At least 8 characters')}
+            className="rounded-xl p-3 bg-transparent border" />)}
+        {error && <p role="alert">{error}</p>}
+        <button disabled={busy} className="primary-btn rounded-xl p-3">{TXT[lang].save}</button>
+        <button type="button" onClick={onClose}>{TXT[lang].cancel}</button>
+      </form>
     </div>
   );
 }

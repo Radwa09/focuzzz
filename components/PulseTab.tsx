@@ -7,6 +7,8 @@ import { APP_VERSION, BUILD_NUMBER, SUPPORT_EMAIL } from '@/lib/supabase';
 import { isValidHttpUrl } from '@/lib/validation';
 import {
   NotifPermState,
+  exactAlarmAllowed,
+  openAlarmSettings,
   formatDurationHuman,
   getNotificationPermissionStatus,
   parseSmartDuration,
@@ -88,6 +90,7 @@ export function PulseTab({
   const parsedGoal = parseSmartDuration(goalInput);
   const fmtMins = (m: number) => (m <= 0 ? (lang === 'ar' ? '0 د' : '0m') : formatDurationHuman(Math.max(1, Math.round(m * 60)), lang));
   const [uploading, setUploading] = useState(false);
+  const [exactAllowed, setExactAllowed] = useState(true);
   const [notifStatus, setNotifStatus] = useState<NotifPermState>('prompt');
   const blockerAvailable = isFocusBlockerAvailable();
   const [usageAccessEnabled, setUsageAccessEnabled] = useState<boolean>(false);
@@ -111,7 +114,17 @@ export function PulseTab({
   }, [photoUrl]);
 
   useEffect(() => {
-    getNotificationPermissionStatus().then(setNotifStatus);
+    const refreshAlerts = () => {
+      void getNotificationPermissionStatus().then(setNotifStatus);
+      void exactAlarmAllowed().then(setExactAllowed);
+    };
+    refreshAlerts();
+    window.addEventListener('focus', refreshAlerts);
+    document.addEventListener('visibilitychange', refreshAlerts);
+    return () => {
+      window.removeEventListener('focus', refreshAlerts);
+      document.removeEventListener('visibilitychange', refreshAlerts);
+    };
   }, []);
 
   useEffect(() => {
@@ -223,7 +236,7 @@ export function PulseTab({
 
   return (
     <div>
-      <div className="flex items-center justify-between gap-2 pb-3" style={{ borderBottom: '1px solid var(--line)' }}>
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3" style={{ borderBottom: '1px solid var(--line)' }}>
         <span className="font-mono-ed text-[10.5px] uppercase" style={{ color: 'var(--muted)' }}>
           {L.pulseScreen}
         </span>
@@ -231,7 +244,7 @@ export function PulseTab({
           <button
             type="button"
             onClick={onOpenFriends}
-            className="card-panel press h-7 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+            className="card-panel press min-h-10 whitespace-nowrap px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
             style={{ color: 'var(--a2)', borderColor: 'var(--a1)' }}
           >
             <span>+ {L.addFriend}</span>
@@ -240,7 +253,7 @@ export function PulseTab({
           <button
             type="button"
             onClick={onSignOut}
-            className={`${isGuest ? 'primary-btn' : 'card-panel press'} h-7 px-3 rounded-full text-[11px] font-bold cursor-pointer`}
+            className={`${isGuest ? 'primary-btn' : 'card-panel press'} min-h-10 whitespace-nowrap px-3 rounded-full text-[11px] font-bold cursor-pointer`}
             style={isGuest ? undefined : { color: 'var(--muted)' }}
           >
             {isGuest ? L.signInNow : L.signOut}
@@ -337,6 +350,10 @@ export function PulseTab({
             className="flex gap-2 mt-2.5"
             onSubmit={(e) => {
               e.preventDefault();
+              if (parsedGoal.minutes && (parsedGoal.minutes < 5 || parsedGoal.minutes > 480)) {
+                setGoalError(ar ? 'اختار هدف من ٥ دقايق لـ ٨ ساعات.' : 'Choose between 5 minutes and 8 hours.');
+                return;
+              }
               if (!parsedGoal.minutes) {
                 setGoalError(L.customTimeInvalid);
                 return;
@@ -351,7 +368,7 @@ export function PulseTab({
               dir="ltr"
               value={goalInput}
               onChange={(e) => setGoalInput(e.target.value)}
-              placeholder={L.customTimePh}
+              aria-label={L.dailyGoalTitle} placeholder={ar ? 'مثال 1h 30m' : 'e.g. 1h 30m'}
               className="flex-1 h-9 rounded-xl px-3 text-xs font-sans tabular-nums"
               style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
             />
@@ -793,8 +810,8 @@ export function PulseTab({
             </h2>
             <p className="text-xs mt-0.5 mb-0" style={{ color: 'var(--muted)' }}>
               {lang === 'ar'
-                ? 'تنبيهات انتهاء المؤقت حتى عند قفل الشاشة'
-                : 'Timer completion alerts even when screen is locked'}
+                ? 'مؤقت صامت أثناء المذاكرة وتنبيه عند انتهاء الجلسة أو الاستراحة'
+                : 'A quiet study timer and an alert when focus or break time ends'}
             </p>
           </div>
           <span
@@ -823,10 +840,12 @@ export function PulseTab({
           <button
             type="button"
             id="enable-notifications-btn"
-            onClick={handleEnableNotif}
+            onClick={notifStatus === 'denied' && isFocusBlockerAvailable() ? openAppInfoSettings : handleEnableNotif}
             className="primary-btn h-9 rounded-xl text-xs font-bold cursor-pointer"
           >
-            {lang === 'ar' ? 'تفعيل الإشعارات' : 'Enable Notifications'}
+            {notifStatus === 'denied' && isFocusBlockerAvailable()
+              ? (ar ? 'فتح الإعدادات' : 'Open settings')
+              : (ar ? 'تفعيل الإشعارات' : 'Enable Notifications')}
           </button>
           <button
             type="button"
@@ -839,6 +858,15 @@ export function PulseTab({
           </button>
         </div>
 
+        {notifStatus === 'granted' && !exactAllowed && (
+          <div className="mt-3 rounded-xl p-3 text-xs" style={{ background: 'var(--soft)' }}>
+            <p>{ar ? 'ممكن التنبيه يتأخر لو الموبايل في وضع توفير الطاقة.' : 'Battery saving may delay your end alert.'}</p>
+            <button type="button" className="min-h-11 font-bold" style={{ color: 'var(--a2)' }}
+              onClick={openAlarmSettings}>
+              {ar ? 'ضبط المنبّهات الدقيقة' : 'Allow precise alarms'}
+            </button>
+          </div>
+        )}
         {notifNotice && (
           <div className="mt-2 text-[11px] font-medium" style={{ color: 'var(--a2)' }}>
             {notifNotice}
@@ -1080,8 +1108,8 @@ export function PulseTab({
                   ? 'سيتم مسح جميع المهام وجلسات التركيز والإعدادات المحفوظة على هذا الجهاز.'
                   : 'This will remove all local tasks, focus sessions, and settings stored on this device.'
                 : ar
-                  ? `سيؤدي هذا إلى حذف مهامك وسجل جلساتك ورسائلك وملفك الشخصي من السحابة وتسجيل خروجك فورًا. لطلب تأكيد إضافي راسلنا على ${SUPPORT_EMAIL}.`
-                  : `This permanently deletes your tasks, study sessions, room messages, and profile from the cloud and signs you out. For full auth-record confirmation, contact ${SUPPORT_EMAIL}.`}
+                  ? `سيُحذف حسابك المشترك على الموبايل والويب وبياناته المرتبطة نهائيًا. لا يمكن التراجع. للدعم ${SUPPORT_EMAIL}.`
+                  : `This permanently deletes your shared mobile and web account and its linked records. This cannot be undone. For help contact ${SUPPORT_EMAIL}.`}
             </p>
             <div className="mt-3">
               <label className="block text-[11px] font-semibold mb-1.5" style={{ color: 'var(--ink)' }}>

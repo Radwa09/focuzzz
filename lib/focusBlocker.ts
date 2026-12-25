@@ -31,6 +31,9 @@ interface FocusBlockerPlugin {
     body: string;
     baseMs: number;
     countDown: boolean;
+    accent: string;
+    subtitle: string;
+    publicBody: string;
   }): Promise<void>;
   hideTimerNotification(): Promise<void>;
 }
@@ -125,6 +128,9 @@ export async function showNativeTimerNotification(options: {
   body: string;
   baseMs: number;
   countDown: boolean;
+  accent: string;
+  subtitle: string;
+  publicBody: string;
 }): Promise<boolean> {
   if (!isFocusBlockerAvailable()) return false;
   try {

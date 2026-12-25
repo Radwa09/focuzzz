@@ -95,14 +95,14 @@ export function TasksTab({
   };
 
   const handleAddNew = () => {
-    const nid = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'task-' + Date.now();
+    const nid = crypto.randomUUID();
     setEditingId(nid);
     setDraftTitle('');
     setDraftTag('study');
     setDraftMin(25);
     setDraftSkill('');
     setDraftLessonId('');
-setDraftYtUrl('');
+    setDraftYtUrl('');
     setFormError(null);
   };
 
@@ -140,6 +140,10 @@ setDraftYtUrl('');
     <div className="card-panel p-3.5 rounded-2xl flex flex-col gap-2.5" style={{ borderColor: 'var(--a1)' }}>
       <input
         type="text"
+        autoFocus
+        maxLength={160}
+        aria-label={L.fTitle}
+        onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) commitEdit(); }}
         value={draftTitle}
         onChange={(e) => setDraftTitle(e.target.value)}
         placeholder={L.fTitle}
@@ -165,10 +169,10 @@ setDraftYtUrl('');
       </div>
       <div className="grid grid-cols-2 gap-2">
         <input
-          type="number"
+          aria-label={L.fMin} inputMode="numeric" type="number"
           min={5}
           max={240}
-          value={draftMin}
+          value={draftMin || ''}
           onChange={(e) => setDraftMin(Number(e.target.value))}
           placeholder={L.fMin}
           className="h-9 rounded-xl px-3 text-xs"
@@ -208,7 +212,7 @@ setDraftYtUrl('');
       </select>
       <input
         type="url"
-        value={draftYtUrl}
+        dir="ltr" aria-label={L.fYtUrl} value={draftYtUrl}
         onChange={(e) => setDraftYtUrl(e.target.value)}
         placeholder={L.fYtUrl}
         className="h-9 rounded-xl px-3 text-xs"
@@ -320,9 +324,10 @@ setDraftYtUrl('');
                     }
                     onToggleDone(t.id);
                   }}
-                  aria-label={isLockedByVideo ? 'Finish video to complete' : 'Toggle done'}
+                  aria-label={isLockedByVideo ? (lang === 'ar' ? 'أكمل الفيديو أولاً' : 'Finish video to complete') : (lang === 'ar' ? 'تغيير حالة المهمة' : 'Toggle done')}
+                  aria-pressed={t.done}
                   aria-disabled={isLockedByVideo}
-                  className="press mt-0.5 w-5 h-5 rounded-full shrink-0 grid place-items-center text-[10px] font-bold cursor-pointer"
+                  className="press task-toggle mt-0.5 w-6 h-6 rounded-full shrink-0 grid place-items-center text-[10px] font-bold cursor-pointer"
                   style={{
                     background: t.done ? 'var(--a1)' : isLockedByVideo ? 'var(--surface-2)' : 'transparent',
                     border: `1.5px solid ${t.done ? 'var(--a1)' : isLockedByVideo ? 'var(--line)' : 'var(--line-strong)'}`,
@@ -333,7 +338,7 @@ setDraftYtUrl('');
                   {t.done ? '✓' : isLockedByVideo ? '🔒' : ''}
                 </button>
                 <div className="flex-1 min-w-0">
-                  <div className={`text-[14px] font-semibold leading-snug ${t.done ? 'line-through' : ''}`}>{t.title}</div>
+                  <div className={`break-words text-[14px] font-semibold leading-snug ${t.done ? 'line-through' : ''}`}>{t.title}</div>
                   <div className="flex items-center flex-wrap gap-1.5 mt-1.5">
                     <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold" style={{ background: 'var(--surface-2)', color: tg.col }}>
                       {tg[lang]}
@@ -415,7 +420,7 @@ setDraftYtUrl('');
                 <button
                   type="button"
                   onClick={() => openEdit(t)}
-                  className="bg-transparent border-0 text-[11px] font-semibold cursor-pointer"
+                  className="bg-transparent min-h-10 px-2 border-0 text-xs font-semibold cursor-pointer"
                   style={{ color: 'var(--muted)' }}
                 >
                   {L.edit}
@@ -423,7 +428,7 @@ setDraftYtUrl('');
                 <button
                   type="button"
                   onClick={() => onDeleteTask(t.id)}
-                  className="bg-transparent border-0 text-[11px] font-semibold cursor-pointer"
+                  className="bg-transparent min-h-10 px-2 border-0 text-xs font-semibold cursor-pointer"
                   style={{ color: '#FDA4AF' }}
                 >
                   {L.del}

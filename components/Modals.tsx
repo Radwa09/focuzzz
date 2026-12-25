@@ -66,7 +66,7 @@ export function Modals({
   onShareReceipt: () => void;
   onStartBreak: (minutes: 5 | 15) => void;
   onPickTheme: (t: ThemeKey) => void;
-  onPublishCourse: (c: CommunityCourse) => void;
+  onPublishCourse: (c: CommunityCourse) => Promise<boolean>;
   onSearchFriends: (query: string) => Promise<FriendSearchResult[]>;
   onAddFriendByHandle: (query: string, targetUserId?: string) => void;
   onRespondFriendRequest: (friendshipId: string, action: 'accept' | 'decline') => void;
@@ -74,7 +74,7 @@ export function Modals({
   onCopyFriendCode: () => void;
   onJoinRoom: (room: StudyRoom) => void;
   onJoinInvite: (rawInvite: string) => void;
-  onCreateRoom: (name: string) => void;
+  onCreateRoom: (name: string) => Promise<boolean>;
   onStartSkill: (skill: LiveSkill) => void;
   onAddSkillTask: (skill: LiveSkill) => void;
 }) {
@@ -128,12 +128,13 @@ export function Modals({
     };
   }, [friendSearch, friendsModalOpen]);
 
+  const [busy, setBusy] = useState(false);
   const anyOpen =
     !!receipt || themeSheetOpen || uploadCourseOpen || friendsModalOpen || roomsModalOpen || !!openSkill;
   if (!anyOpen) return null;
 
 
-  const handleUploadSubmit = (e: React.FormEvent) => {
+  const handleUploadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setUcError(null);
     if (!ucTitle.trim()) {
@@ -157,8 +158,10 @@ export function Modals({
       );
       return;
     }
-    onPublishCourse({
-      id: 'uc-' + Date.now(),
+    if (busy) return;
+    setBusy(true);
+    const ok = await onPublishCourse({
+      id: crypto.randomUUID(),
       title: ucTitle.trim(),
       desc: ucDesc.trim(),
       cat: ucCat,
@@ -170,6 +173,11 @@ export function Modals({
       videoId: extractYouTubeId(rawUrl) || (extractYouTubePlaylistId(rawUrl) ? `list:${extractYouTubePlaylistId(rawUrl)}` : ''),
       res: ucRes.trim() || undefined,
     });
+    setBusy(false);
+    if (!ok) {
+      setUcError(lang === 'ar' ? 'تعذّر نشر الكورس. راجع الاتصال وحاول تاني.' : 'Could not publish. Check your connection and try again.');
+      return;
+    }
     setUcTitle('');
     setUcDesc('');
     setUcUrl('');
@@ -436,7 +444,7 @@ export function Modals({
                 {ucError}
               </div>
             )}
-            <button type="submit" className="primary-btn h-11 rounded-xl text-xs font-bold cursor-pointer mt-1">
+            <button disabled={busy} type="submit" className="primary-btn h-11 rounded-xl text-xs font-bold cursor-pointer mt-1">
               {L.ucSubmit}
             </button>
           </form>
@@ -776,7 +784,7 @@ export function Modals({
               onClick={() => {
                 if (!inviteCode.trim()) return;
                 onJoinInvite(inviteCode.trim());
-                setInviteCode('');
+
               }}
               className="primary-btn h-10 px-3.5 rounded-xl text-xs font-bold cursor-pointer"
             >
@@ -796,10 +804,11 @@ export function Modals({
             />
             <button
               type="button"
-              onClick={() => {
-                if (!newRoomName.trim()) return;
-                onCreateRoom(newRoomName.trim());
-                setNewRoomName('');
+              disabled={busy || !newRoomName.trim()}
+              onClick={async () => {
+                setBusy(true);
+                if (await onCreateRoom(newRoomName.trim())) setNewRoomName('');
+                setBusy(false);
               }}
               className="card-panel press h-10 px-3 rounded-xl text-[11px] font-bold cursor-pointer"
               style={{ color: 'var(--a2)', borderColor: 'var(--a1)' }}

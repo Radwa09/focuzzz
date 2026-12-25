@@ -17,7 +17,7 @@ declare
   v_has_username boolean;
   v_username text;
 begin
-  v_admin := lower(coalesce(new.email, '')) = lower('aliradwa999@gmail.com');
+  v_admin := false; -- Roles are assigned explicitly by the database administrator.
   v_name := coalesce(
     nullif(trim(coalesce(new.raw_user_meta_data ->> 'display_name', '')), ''),
     nullif(trim(coalesce(new.raw_user_meta_data ->> 'full_name', '')), ''),

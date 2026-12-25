@@ -13,22 +13,7 @@ alter table public.profiles
   add column if not exists created_at timestamptz not null default now(),
   add column if not exists last_seen_at timestamptz not null default now();
 
--- 2. Idempotently find aliradwa999@gmail.com in auth.users and upsert into public.profiles with is_admin = true
-insert into public.profiles (id, email, display_name, is_admin, created_at, last_seen_at)
-select
-  u.id,
-  u.email,
-  coalesce(nullif(u.raw_user_meta_data ->> 'display_name', ''), nullif(u.raw_user_meta_data ->> 'full_name', ''), 'Radwa'),
-  true,
-  coalesce(u.created_at, now()),
-  now()
-from auth.users u
-where lower(u.email) = lower('aliradwa999@gmail.com')
-on conflict (id) do update set
-  email = excluded.email,
-  display_name = coalesce(nullif(public.profiles.display_name, ''), 'Radwa'),
-  is_admin = true,
-  last_seen_at = now();
+-- 2. Existing staff retain their roles. Assign new staff by verified user ID.
 
 -- 3. Create `public.activity_logs` for sign-ups, logins, room co-study joins & completed focus sessions
 create table if not exists public.activity_logs (
@@ -69,7 +54,7 @@ declare
   v_avatar text;
   v_admin boolean;
 begin
-  v_admin := lower(coalesce(new.email, '')) = lower('aliradwa999@gmail.com');
+  v_admin := false; -- Roles are assigned explicitly by the database administrator.
   v_name := coalesce(
     nullif(new.raw_user_meta_data ->> 'display_name', ''),
     nullif(new.raw_user_meta_data ->> 'full_name', ''),

@@ -172,7 +172,7 @@ export function FocusTab({
 
   const renderControls = () => {
     if (stopped) {
-      const canSaveSession = !isBreak && (hasActiveFocus || elapsed >= 5 || (mode !== 'up' && rem < mode * 60));
+      const canSaveSession = !isBreak && (hasActiveFocus || elapsed >= 60);
       return (
         <div className="mt-4 flex flex-col items-center gap-2.5">
           {isBreak && (
@@ -184,6 +184,11 @@ export function FocusTab({
               <span>☕</span>
               <span>{lang === 'ar' ? 'إنهاء الاستراحة' : 'End Break'}</span>
             </button>
+          )}
+          {!isBreak && elapsed < 60 && (
+            <p className="text-xs" style={{ color: 'var(--muted)' }}>
+              {lang === 'ar' ? 'الجلسة بتتحسب بعد دقيقة تركيز' : 'Focus time is recorded after one minute'}
+            </p>
           )}
           {canSaveSession && (
             <button
@@ -268,7 +273,7 @@ export function FocusTab({
   return (
     <div>
       {/* Exact Focuzzz Header: Avatar + Logo + Non-Truncating Focuzzz + Streak & Compact Guest + Sign In + Themes + ع */}
-      <header className="fo-dim flex items-center justify-between gap-1.5 pb-3" style={{ borderBottom: '1px solid var(--line)' }}>
+      <header className="focus-header fo-dim flex items-center justify-between gap-1.5 pb-3" style={{ borderBottom: '1px solid var(--line)' }}>
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
@@ -326,7 +331,7 @@ export function FocusTab({
                 </button>
               ) : (
                 <span
-                  className="text-[8.5px] px-1.5 py-0.5 rounded-full font-semibold whitespace-nowrap shrink-0"
+                  className="account-badge text-[8.5px] px-1.5 py-0.5 rounded-full font-semibold whitespace-nowrap shrink-0"
                   style={{ background: 'var(--surface-2)', color: 'var(--muted)' }}
                 >
                   {isGuest ? (lang === 'ar' ? 'ضيف' : 'Guest') : L.signedInBadge}
@@ -348,7 +353,7 @@ export function FocusTab({
           )}
           <button
             type="button"
-            id="theme-pill-btn"
+            id="theme-pill-btn" aria-label={L.themeBtn}
             onClick={onOpenThemeSheet}
             className="card-panel press h-8 px-2.5 rounded-full inline-flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
             style={{ color: 'var(--ink)', borderColor: 'var(--line-strong)', background: 'var(--surface)' }}
@@ -493,12 +498,13 @@ export function FocusTab({
         ))}
 
       {/* Mode / Preset Strip + Smart Custom Time Input */}
-      <div className="fo-dim flex items-center justify-center gap-1.5 mt-3.5 flex-wrap">
+      <div className="timer-presets fo-dim flex items-center justify-center gap-1.5 mt-3.5 flex-wrap">
         {(['up', 25, 50, 60, 90] as TimerMode[]).map((v) => {
           const on = v === mode;
           return (
             <button
               key={String(v)}
+              aria-pressed={on}
               type="button"
               onClick={() => {
                 setCustomOpen(false);
@@ -517,7 +523,7 @@ export function FocusTab({
         })}
         <button
           type="button"
-          id="custom-time-toggle-btn"
+          id="custom-time-toggle-btn" aria-expanded={customOpen}
           onClick={() => setCustomOpen((v) => !v)}
           className="press h-7 px-2.5 rounded-full font-sans tabular-nums text-[11px] font-semibold cursor-pointer"
           style={{
@@ -699,7 +705,7 @@ export function FocusTab({
           )}
 
           <div className="relative z-10">
-            <div className="mb-1">
+            <div className="dial-mascot mb-1">
               <StandaloneCatMascot mode={run && !isBreak ? 'study' : 'sleep'} compact />
             </div>
             {/* Frosted Glass Dial on Study Violet; Original Clean Minimal Dial on the 4 Dark Themes */}

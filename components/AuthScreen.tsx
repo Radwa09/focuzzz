@@ -151,6 +151,8 @@ export function AuthScreen({
     if (error) {
       setLoading(false);
       setErrorMsg(error);
+    } else {
+      setLoading(false);
     }
   };
 
