@@ -9,7 +9,7 @@ export type ThemeKey =
   | 'crimson'
   | 'lavender';
 export type LangKey = 'ar' | 'en';
-export type TabKey = 'focus' | 'tasks' | 'lounge' | 'path' | 'pulse';
+export type TabKey = 'focus' | 'tasks' | 'lounge' | 'courses' | 'pulse';
 export type TimerMode = 'up' | number;
 export type MoodKey = 'rain' | 'orbit' | 'library' | 'cafe';
 export type TaskTagKey = 'study' | 'build' | 'review';
@@ -229,22 +229,4 @@ export interface TopBannerAlert {
   text: string;
   roomId?: string;
   roomName?: string;
-}
-
-export interface LiveTrack {
-  id: string;
-  slug: string;
-  title: string;
-  titleEn: string;
-  description: string;
-  descriptionEn: string;
-}
-
-export interface LiveSkill {
-  id: string;
-  slug: string;
-  title: string;
-  description: string;
-  exercise: string;
-  done: boolean;
 }

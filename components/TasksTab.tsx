@@ -3,20 +3,17 @@
 import React, { useState } from 'react';
 import { ALL_LESSONS, extractYouTubeId } from '@/data/courses';
 import { TAGS, TXT } from '@/data/i18n';
-import { CommunityCourse, LangKey, LiveSkill, TaskItem, TaskTagKey, VideoWatchProgress } from '@/types/focuzzz';
+import { CommunityCourse, LangKey, TaskItem, TaskTagKey, VideoWatchProgress } from '@/types/focuzzz';
 import { StandaloneCatMascot } from './MascotAndAvatars';
 import { isValidYouTubeUrl } from '@/lib/validation';
 import { MiniPlayerLesson, fmtVideoTime } from './YouTubeMiniPlayer';
 
 export function TasksTab({
   lang,
-  isGuest,
   tasks,
   courses,
-  skills,
   activeTaskId,
   videoProgressMap,
-  onSignInNow,
   onToggleDone,
   onVideoLockedHint,
   onDeleteTask,
@@ -25,13 +22,10 @@ export function TasksTab({
   onWatchLesson,
 }: {
   lang: LangKey;
-  isGuest: boolean;
   tasks: TaskItem[];
   courses: CommunityCourse[];
-  skills: LiveSkill[];
   activeTaskId: string | null;
   videoProgressMap: Record<string, VideoWatchProgress>;
-  onSignInNow: () => void;
   onToggleDone: (id: string) => void;
   onVideoLockedHint: (percent: number) => void;
   onDeleteTask: (id: string) => void;
@@ -44,7 +38,6 @@ export function TasksTab({
   const [draftTitle, setDraftTitle] = useState('');
   const [draftTag, setDraftTag] = useState<TaskTagKey>('study');
   const [draftMin, setDraftMin] = useState(25);
-  const [draftSkill, setDraftSkill] = useState('');
   const [draftLessonId, setDraftLessonId] = useState('');
   const [draftYtUrl, setDraftYtUrl] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
@@ -88,7 +81,6 @@ export function TasksTab({
     setDraftTitle(t.title);
     setDraftTag(t.tag);
     setDraftMin(t.min);
-    setDraftSkill(t.skill || '');
     setDraftLessonId(t.lessonId || '');
     setDraftYtUrl(t.ytUrl || '');
     setFormError(null);
@@ -100,7 +92,6 @@ export function TasksTab({
     setDraftTitle('');
     setDraftTag('study');
     setDraftMin(25);
-    setDraftSkill('');
     setDraftLessonId('');
     setDraftYtUrl('');
     setFormError(null);
@@ -129,7 +120,7 @@ export function TasksTab({
       tag: draftTag,
       min: Math.max(5, Math.min(240, draftMin || 25)),
       done: existing ? existing.done : false,
-      skill: draftSkill || undefined,
+      skill: existing?.skill, // Preserve web metadata when editing on mobile.
       lessonId: draftLessonId || undefined,
       ytUrl: draftYtUrl.trim() || undefined,
     });
@@ -167,31 +158,18 @@ export function TasksTab({
           </button>
         ))}
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        <input
+      <label className="flex items-center justify-between gap-3 text-xs font-semibold">
+        <span>{L.fMin}</span>
+        <input style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
           aria-label={L.fMin} inputMode="numeric" type="number"
           min={5}
           max={240}
           value={draftMin || ''}
           onChange={(e) => setDraftMin(Number(e.target.value))}
           placeholder={L.fMin}
-          className="h-9 rounded-xl px-3 text-xs"
-          style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
+          className="w-24 rounded-xl px-3 text-center tabular-nums"
         />
-        <select
-          value={draftSkill}
-          onChange={(e) => setDraftSkill(e.target.value)}
-          className="h-9 rounded-xl px-2.5 text-xs"
-          style={{ background: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}
-        >
-          <option value="">{L.noSkill}</option>
-          {skills.map((s) => (
-            <option key={s.id} value={s.title}>
-              {s.title}
-            </option>
-          ))}
-        </select>
-      </div>
+      </label>
       <select
         value={draftLessonId}
         onChange={(e) => setDraftLessonId(e.target.value)}
@@ -251,15 +229,6 @@ export function TasksTab({
           <span className="font-sans tabular-nums text-xs font-bold" style={{ color: 'var(--a2)' }}>
             {doneCount}/{tasks.length}
           </span>
-          {isGuest && (
-            <button
-              type="button"
-              onClick={onSignInNow}
-              className="primary-btn h-7 px-3 rounded-full text-[11px] font-bold cursor-pointer"
-            >
-              {L.signInNow}
-            </button>
-          )}
         </div>
       </div>
 
@@ -346,11 +315,6 @@ export function TasksTab({
                     <span className="font-mono-ed text-[10.5px]" style={{ color: 'var(--muted)' }}>
                       {t.min} {L.min}
                     </span>
-                    {t.skill && (
-                      <span className="px-2 py-0.5 rounded-md text-[10px]" style={{ background: 'var(--soft)', color: 'var(--a2)' }}>
-                        ✦ {t.skill}
-                      </span>
-                    )}
                   </div>
                 </div>
                 {!t.done && (

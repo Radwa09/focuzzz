@@ -57,7 +57,6 @@ export function FocusTab({
   onToggleLang,
   onGoTasks,
   onGoPulse,
-  onSignInNow,
   onSwitchTask,
   onWatchLesson,
   onVideoPlay,
@@ -105,7 +104,6 @@ export function FocusTab({
   onToggleLang: () => void;
   onGoTasks: () => void;
   onGoPulse: () => void;
-  onSignInNow: () => void;
   onSwitchTask: () => void;
   onWatchLesson: (lesson: MiniPlayerLesson) => void;
   onVideoPlay: (lesson: MiniPlayerLesson) => void;
@@ -272,7 +270,7 @@ export function FocusTab({
 
   return (
     <div>
-      {/* Exact Focuzzz Header: Avatar + Logo + Non-Truncating Focuzzz + Streak & Compact Guest + Sign In + Themes + ع */}
+      {/* Exact Focuzzz Header: Avatar + Logo + Non-Truncating Focuzzz + Streak & Compact Guest + Themes + ع */}
       <header className="focus-header fo-dim flex items-center justify-between gap-1.5 pb-3" style={{ borderBottom: '1px solid var(--line)' }}>
         <div className="flex items-center gap-2 min-w-0">
           <button
@@ -342,15 +340,6 @@ export function FocusTab({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {isGuest && (
-            <button
-              type="button"
-              onClick={onSignInNow}
-              className="primary-btn h-8 px-3 rounded-full text-[11px] font-bold cursor-pointer whitespace-nowrap"
-            >
-              {L.signInNow}
-            </button>
-          )}
           <button
             type="button"
             id="theme-pill-btn" aria-label={L.themeBtn}

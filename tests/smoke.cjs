@@ -1,5 +1,5 @@
 const {chromium}=require('playwright');
-const fs=require('fs'), path=require('path'), http=require('http'), assert=require('node:assert/strict');
+const fs=require('fs'), path=require('node:path'), http=require('http'), assert=require('node:assert/strict');
 const out=path.resolve('out');
 const server=http.createServer((req,res)=>{
  const file=path.resolve(out,'.'+new URL(req.url,'http://localhost').pathname);
@@ -23,8 +23,9 @@ server.listen(0,'127.0.0.1',async()=>{
  await p.addInitScript(l=>localStorage.setItem('fz_pwa_lang',JSON.stringify(l)),lang);
  await p.goto(base);
  const snap=async key=>p.screenshot({path:'test-results/mobile-'+width+'-'+key+'.png'});
- await p.locator('#guest-demo-btn').click();
- for(const tab of ['focus','pulse','path','lounge','tasks']){
+ await p.locator('#timer-toggle-btn').waitFor();
+ assert.equal(await p.locator('#auth-email,#welcome-signin-btn').count(),0);
+ for(const tab of ['focus','pulse','courses','lounge','tasks']){
  await p.locator('[data-nav='+tab+']').click();
  await p.waitForTimeout(300);
  const info=await p.locator('main').evaluate(m=>[m.scrollWidth-m.clientWidth,m.scrollTop,m.innerText.slice(0,50)]);
@@ -36,6 +37,15 @@ server.listen(0,'127.0.0.1',async()=>{
  }
  assert.equal(info[0],0);
  assert.equal(info[1],0);
+ assert.doesNotMatch(await p.locator('main').innerText(), /roadmap|رود ماب|مسار التعلم/i);
+ if (tab === 'lounge') {
+   await p.locator('#room-create-account').click();
+   await p.locator('#auth-pass-confirm').waitFor();
+   await snap('signup');
+   await p.locator('#auth-back').click();
+   await p.locator('#timer-toggle-btn').waitFor();
+   await p.locator('[data-nav=lounge]').click();
+ }
  await snap(tab);
  }
  await p.locator('main button').filter({hasText:/\+/}).first().click();

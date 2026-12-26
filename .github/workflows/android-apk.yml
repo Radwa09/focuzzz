@@ -101,9 +101,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Focuzzz Android Release (v1.1.1)
+          name: Focuzzz Android Release (v1.1.2)
           body: |
-            Automated offline-capable bundled build of **Focuzzz** (`v1.1.1`, build `3`).
+            Automated offline-capable bundled build of **Focuzzz** (`v1.1.2`, build `4`).
             - **Direct Android Install:** Download `Focuzzz.apk` below.
             - **Google Play Bundle:** `Focuzzz.aab` attached (signed with release keystore when secrets are configured).
           files: |

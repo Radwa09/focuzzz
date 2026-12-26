@@ -350,6 +350,7 @@ body {
 
 .pwa-shell {
   width: 100%;
+  height: 100vh;
   height: 100dvh;
   position: relative;
   overflow: hidden;
@@ -664,4 +665,15 @@ button:focus-visible {
 }
 @media (max-height: 490px) {
   .dial-fluid { width: 155px; height: 155px; }
+}
+
+.auth-editor input { scroll-margin-block: 16px 84px; }
+.auth-editor > div:first-child button { min-height: 40px; }
+@media (max-height: 690px) {
+  .auth-editor [data-mascot-mode] { width: 76px; height: 50px; }
+  .auth-editor h1 { display: none; }
+  .auth-editor form { margin-top: 8px; padding: 12px; }
+}
+@media (max-height: 480px) {
+  .auth-editor [data-mascot-mode] { display: none; }
 }

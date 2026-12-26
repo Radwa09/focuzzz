@@ -10,7 +10,6 @@ import {
   CommunityCourse,
   FriendItem,
   LangKey,
-  LiveSkill,
   SessionReceipt,
   StudyRoom,
   ThemeKey,
@@ -25,7 +24,6 @@ export function Modals({
   uploadCourseOpen,
   friendsModalOpen,
   roomsModalOpen,
-  openSkill,
   friends,
   rooms,
   userName,
@@ -45,8 +43,6 @@ export function Modals({
   onJoinRoom,
   onJoinInvite,
   onCreateRoom,
-  onStartSkill,
-  onAddSkillTask,
 }: {
   lang: LangKey;
   theme: ThemeKey;
@@ -55,7 +51,6 @@ export function Modals({
   uploadCourseOpen: boolean;
   friendsModalOpen: boolean;
   roomsModalOpen: boolean;
-  openSkill: LiveSkill | null;
   friends: FriendItem[];
   rooms: StudyRoom[];
   userName: string;
@@ -75,8 +70,6 @@ export function Modals({
   onJoinRoom: (room: StudyRoom) => void;
   onJoinInvite: (rawInvite: string) => void;
   onCreateRoom: (name: string) => Promise<boolean>;
-  onStartSkill: (skill: LiveSkill) => void;
-  onAddSkillTask: (skill: LiveSkill) => void;
 }) {
   const L = TXT[lang];
   const [ucTitle, setUcTitle] = useState('');
@@ -130,7 +123,7 @@ export function Modals({
 
   const [busy, setBusy] = useState(false);
   const anyOpen =
-    !!receipt || themeSheetOpen || uploadCourseOpen || friendsModalOpen || roomsModalOpen || !!openSkill;
+    !!receipt || themeSheetOpen || uploadCourseOpen || friendsModalOpen || roomsModalOpen;
   if (!anyOpen) return null;
 
 
@@ -854,63 +847,6 @@ export function Modals({
               </div>
             </>
           )}
-        </div>
-      )}
-
-      {/* 6. Live Pathly Skill Detail Sheet */}
-      {openSkill && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="relative z-10 w-full rounded-t-3xl p-5 pb-7 max-h-[85%] overflow-y-auto"
-          style={{ background: 'var(--surface)', border: '1px solid var(--line-strong)', animation: 'sheetUp .28s ease both' }}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-ed text-xl font-bold m-0">{openSkill.title}</h2>
-            <button
-              type="button"
-              onClick={onCloseAll}
-              className="card-panel press w-8 h-8 rounded-xl text-xs cursor-pointer"
-              style={{ color: 'var(--muted)' }}
-            >
-              ✕
-            </button>
-          </div>
-          <div className="mt-3 space-y-2.5 text-xs">
-            {openSkill.description && (
-              <div className="p-3 rounded-2xl" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
-                <div className="font-bold" style={{ color: 'var(--a2)' }}>
-                  {L.outcome}
-                </div>
-                <div className="mt-1">{openSkill.description}</div>
-              </div>
-            )}
-            {openSkill.exercise && (
-              <div className="p-3 rounded-2xl" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
-                <div className="font-bold" style={{ color: 'var(--a2)' }}>
-                  {L.exercise}
-                </div>
-                <div className="mt-1">{openSkill.exercise}</div>
-              </div>
-            )}
-          </div>
-          <div className="flex flex-col gap-2 mt-4">
-            <button
-              type="button"
-              onClick={() => onStartSkill(openSkill)}
-              className="primary-btn w-full h-11 rounded-xl text-xs font-bold cursor-pointer"
-            >
-              ▶ {L.startSkillBtn}
-            </button>
-            <button
-              type="button"
-              onClick={() => onAddSkillTask(openSkill)}
-              className="card-panel press w-full h-10 rounded-xl text-xs font-semibold cursor-pointer"
-              style={{ color: 'var(--ink)' }}
-            >
-              {L.addSkillTaskBtn}
-            </button>
-          </div>
         </div>
       )}
     </div>

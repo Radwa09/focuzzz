@@ -40,7 +40,9 @@ server.listen(0,'127.0.0.1',async()=>{
  });
  try{
  await p.goto(base);
- await p.locator('#welcome-signin-btn').click();
+ await p.locator('#timer-toggle-btn').waitFor();
+ await p.locator('[data-nav=lounge]').click();
+ await p.locator('#room-sign-in').click();
  await p.locator('#auth-email').fill(user.email);
  await p.locator('#auth-pass').fill('test-account1');
  await p.locator('form button[type=submit]').click();
@@ -58,6 +60,7 @@ server.listen(0,'127.0.0.1',async()=>{
  await input.press('Enter');
  await p.getByText('Draft survives failure',{exact:true}).waitFor();
  assert.equal(await input.inputValue(),'');
+ assert.ok(!requests.some(req=>/tracks|skill_progress|skills/.test(req)));
  assert.deepEqual(errors,[]);
  console.log('PASS sign-in, no auto-join, confirmed membership, failed/successful chat',requests);
  } catch(e) { console.error(await p.locator('body').innerText(),requests,errors); throw e; }

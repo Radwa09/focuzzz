@@ -10,26 +10,20 @@ import { MiniPlayerLesson } from './YouTubeMiniPlayer';
 
 export function CoursesTab({
   lang,
-  isGuest,
   communityCourses,
-  onSignInNow,
   onOpenUpload,
   onToggleEnroll,
   onAddCourseToTasks,
   onAddLessonToTasks,
   onWatchLesson,
-  onOpenWebsite,
 }: {
   lang: LangKey;
-  isGuest: boolean;
   communityCourses: CommunityCourse[];
-  onSignInNow: () => void;
   onOpenUpload: () => void;
   onToggleEnroll: (id: string) => void;
   onAddCourseToTasks: (c: CommunityCourse) => void;
   onAddLessonToTasks: (ls: YouTubeLesson) => void;
   onWatchLesson: (lesson: MiniPlayerLesson) => void;
-  onOpenWebsite: () => void;
 }) {
   const L = TXT[lang];
   const ar = lang === 'ar';
@@ -72,15 +66,6 @@ export function CoursesTab({
           {L.coursesOnlyScreen}
         </span>
         <div className="flex items-center gap-1.5">
-          {isGuest && (
-            <button
-              type="button"
-              onClick={onSignInNow}
-              className="primary-btn h-7 px-3 rounded-full text-[11px] font-bold cursor-pointer"
-            >
-              {L.signInNow}
-            </button>
-          )}
           <button
             type="button"
             id="upload-course-btn"
@@ -316,18 +301,6 @@ export function CoursesTab({
             ))}
           </div>
         )}
-      </div>
-
-      {/* Subtle Non-Intrusive Pathly Web Roadmaps Footer Note */}
-      <div className="mt-6 text-center">
-        <button
-          type="button"
-          onClick={onOpenWebsite}
-          className="bg-transparent border-0 text-[11px] leading-relaxed cursor-pointer underline-offset-4 hover:underline"
-          style={{ color: 'var(--muted)' }}
-        >
-          {L.roadmapFooterNote}
-        </button>
       </div>
     </div>
   );

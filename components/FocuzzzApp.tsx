@@ -21,7 +21,6 @@ import {
   extractInviteCode,
   joinRoomMembership,
   loadCommunityCourses,
-  loadPathlyTrackAndSkills,
   loadRealFriends,
   loadRoomJoinRequests,
   loadRoomMembersFromDb,
@@ -78,15 +77,13 @@ import {
 } from '@/lib/focusEngine';
 import { loadStore, saveStore } from '@/lib/storage';
 import { syncFocusBlockerLang, syncFocusBlockerSession } from '@/lib/focusBlocker';
-import { FOCUZZZ_WEB_ORIGIN, NATIVE_CALLBACK, getSupabaseClient } from '@/lib/supabase';
+import { NATIVE_CALLBACK, getSupabaseClient } from '@/lib/supabase';
 import {
   AuthMode,
   ChatMessage,
   CommunityCourse,
   FriendItem,
   LangKey,
-  LiveSkill,
-  LiveTrack,
   MoodKey,
   PrivacySettings,
   RoomJoinRequest,
@@ -112,9 +109,8 @@ import { TasksTab } from './TasksTab';
 import { MiniPlayerLesson } from './YouTubeMiniPlayer';
 
 export function FocuzzzApp() {
-  // Real Pathly Auth & User Profile (Zero Mock Users)
-  const [auth, setAuth] = useState<AuthMode>('login');
-  const [authInitialView, setAuthInitialView] = useState<'welcome' | 'form'>('welcome');
+  // Accounts are optional. The local workspace is the default route.
+  const [auth, setAuth] = useState<AuthMode>('app');
   const [supaUser, setSupaUser] = useState<User | null>(null);
   const [userName, setUserName] = useState('');
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
@@ -188,8 +184,6 @@ export function FocuzzzApp() {
   const [sessions, setSessions] = useState<FocusSessionRecord[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [courses, setCourses] = useState<CommunityCourse[]>([]);
-  const [liveTrack, setLiveTrack] = useState<LiveTrack | null>(null);
-  const [liveSkills, setLiveSkills] = useState<LiveSkill[]>([]);
 
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [activeSkill, setActiveSkill] = useState<string | null>(null);
@@ -245,7 +239,6 @@ export function FocuzzzApp() {
   const [uploadCourseOpen, setUploadCourseOpen] = useState(false);
   const [friendsModalOpen, setFriendsModalOpen] = useState(false);
   const [roomsModalOpen, setRoomsModalOpen] = useState(false);
-  const [openSkill, setOpenSkill] = useState<LiveSkill | null>(null);
   const [receipt, setReceipt] = useState<SessionReceipt | null>(null);
   const [topBanner, setTopBanner] = useState<TopBannerAlert | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -320,19 +313,15 @@ export function FocuzzzApp() {
     setTimeout(() => setTopBanner((cur) => (cur === alert ? null : cur)), 5500);
   };
 
-  const openFocuzzzWebsite = () => {
-    if (typeof window !== 'undefined') {
-      window.open(FOCUZZZ_WEB_ORIGIN, '_blank', 'noopener,noreferrer');
-    }
-  };
-
   const openSignInForm = () => {
     setAuthGateOpen(false);
-    setAuthInitialView('form');
-    try {
-      window.localStorage.removeItem('focuzzz_guest_mode');
-    } catch { }
     setAuth('login');
+  };
+
+  const closeAuth = () => {
+    setAuth('app');
+    setPendingAction(null);
+    if (tab === 'lounge') setTab('focus');
   };
 
   const hydrateUserData = async (u: User | null) => {
@@ -351,11 +340,8 @@ export function FocuzzzApp() {
       setActiveRoom(null);
       setFriends([]);
       setChatMsgs([]);
-      const [catalog, { track, skills }] = await Promise.all([loadSyncedCourses(null), loadPathlyTrackAndSkills(null)]);
-      if (stale()) return;
-      setCourses(catalog);
-      setLiveTrack(track);
-      setLiveSkills(skills);
+      const catalog = await loadSyncedCourses(null);
+      if (!stale()) setCourses(catalog);
       return;
     }
 
@@ -364,14 +350,13 @@ export function FocuzzzApp() {
     setCourses(loadCommunityCourses(u));
     setDailyGoalMin(loadStore(`daily_goal_${u.id}`, DEFAULT_DAILY_GOAL_MINUTES));
     void flushPending(u);
-    const [profile, sess, userTasks, catalog, joinReqs, userFriends, pathlyData] = await Promise.all([
+    const [profile, sess, userTasks, catalog, joinReqs, userFriends] = await Promise.all([
       loadUserProfile(u),
       loadStudySessions(u),
       loadTasks(u),
       loadSyncedCourses(u),
       loadRoomJoinRequests(u),
       loadRealFriends(u),
-      loadPathlyTrackAndSkills(u),
     ]);
 
     if (stale()) return;
@@ -406,11 +391,9 @@ export function FocuzzzApp() {
     setOutgoingRequests(joinReqs.outgoing);
 
     setFriends(userFriends);
-    setLiveTrack(pathlyData.track);
-    setLiveSkills(pathlyData.skills);
   };
 
-  // Synchronously adopt <head> script's authoritative theme + lang + persistent Guest Mode BEFORE browser paint
+  // Synchronously adopt <head> script's authoritative theme + lang BEFORE browser paint
   useLayoutEffect(() => {
     const domTheme = document.documentElement.dataset.theme as ThemeKey | undefined;
     const matched = THEMES.find((t) => t.k === domTheme);
@@ -426,12 +409,11 @@ export function FocuzzzApp() {
     document.documentElement.dir = resolvedLang === 'ar' ? 'rtl' : 'ltr';
     syncFocusBlockerLang(resolvedLang);
 
-    // Persistent Guest Mode: never kick guest users back to Sign-In on reload/lock/offline
-    try {
-      if (window.localStorage.getItem('focuzzz_guest_mode') === 'true') {
-        setAuth('app');
-      }
-    } catch { }
+    // Paint local data without waiting for token refresh or the network.
+    setTasks(loadStore('guest_tasks', []));
+    setSessions(loadStore('guest_sessions', []));
+    setDailyGoalMin(loadStore<number>('guest_daily_goal', DEFAULT_DAILY_GOAL_MINUTES) || DEFAULT_DAILY_GOAL_MINUTES);
+    setCourses(loadCommunityCourses(null));
 
     // Restore persisted privacy/focus settings (Strict Focus Lock defaults to OFF)
     const savedPrivacy = loadStore<Partial<PrivacySettings> | null>('privacy_settings', null);
@@ -480,7 +462,10 @@ export function FocuzzzApp() {
   // Supabase sends INITIAL_SESSION on subscribe. Avoid a concurrent getSession and duplicate migrations.
   useEffect(() => {
     const invite = new URLSearchParams(window.location.search).get('invite');
-    if (invite) setPendingInvite(extractInviteCode(invite));
+    if (invite) {
+      setPendingInvite(extractInviteCode(invite));
+      setTab('lounge');
+    }
     const sb = getSupabaseClient();
     if (!sb) {
       currentUid.current = null;
@@ -488,12 +473,21 @@ export function FocuzzzApp() {
       void hydrateUserData(null);
       return;
     }
+    // A stale token can leave INITIAL_SESSION pending while Android is offline.
+    // Keep accepting a later restored account without blocking guests or the timer.
+    const fallback = setTimeout(() => {
+      if (currentUid.current !== undefined) return;
+      currentUid.current = null;
+      setAuthReady(true);
+      void hydrateUserData(null);
+    }, 1500);
     let deferred: ReturnType<typeof setTimeout>;
     const { data: sub } = sb.auth.onAuthStateChange((event, session) => {
+      clearTimeout(fallback);
       const u = session?.user ?? null;
       const uid = u?.id ?? null;
       if (event === 'PASSWORD_RECOVERY') setRecovering(true);
-      if (currentUid.current === uid && event !== 'INITIAL_SESSION') return;
+      if (currentUid.current === uid) return;
       const previous = currentUid.current;
       currentUid.current = uid;
       setSupaUser(u);
@@ -505,9 +499,9 @@ export function FocuzzzApp() {
         setAvatarIdx(0); setDailyGoalMin(DEFAULT_DAILY_GOAL_MINUTES);
         setSessions([]); setTasks([]); setCourses([]); setRooms([]); setFriends([]);
         setActiveRoom(null); setChatMsgs([]); setIncomingRequests([]); setOutgoingRequests([]);
-        setLiveSkills([]); setLiveTrack(null); setFriendPresenceMap({});
+        setFriendPresenceMap({});
         setActiveTaskId(null); setActiveSkill(null); setMiniPlayer(null);
-        setTopBanner(null); setReceipt(null); setUndoTask(null); setOpenSkill(null);
+        setTopBanner(null); setReceipt(null); setUndoTask(null);
         setRoomsModalOpen(false); setFriendsModalOpen(false); setUploadCourseOpen(false);
         if (event !== 'PASSWORD_RECOVERY') setRecovering(false);
         loggedLoginRef.current = null;
@@ -516,10 +510,10 @@ export function FocuzzzApp() {
         setTasks(loadStore(`tasks_${u.id}`, []));
         setSessions(loadStore(`sessions_${u.id}`, []));
         setAuth('app');
-        try { window.localStorage.removeItem('focuzzz_guest_mode'); } catch {}
+        setAuthGateOpen(false);
       } else if (event === 'SIGNED_OUT' || previous) {
-        setAuthInitialView('welcome');
-        setAuth('login');
+        setPendingAction(null);
+        setAuth('app');
       }
       if (!u) {
         setTasks(loadStore('guest_tasks', []));
@@ -531,6 +525,7 @@ export function FocuzzzApp() {
     });
     return () => {
       clearTimeout(deferred);
+      clearTimeout(fallback);
       sub.subscription.unsubscribe();
     };
   }, []);
@@ -541,13 +536,20 @@ export function FocuzzzApp() {
     let disposed = false;
     let lastCode = '';
     const open = async (raw?: string) => {
-      if (!raw || disposed || !raw.startsWith(NATIVE_CALLBACK + '?')) return;
-      const code = new URL(raw).searchParams.get('code');
-      if (!code || code === lastCode) return;
-      lastCode = code;
-      const { error } = await sb.auth.exchangeCodeForSession(code);
-      if (disposed) return;
-      if (error) showToast(langRef.current === 'ar' ? 'الرابط غير صالح. اطلب رابطًا جديدًا.' : 'Link expired. Request a new link.');
+      if (!raw || disposed || !raw.startsWith(NATIVE_CALLBACK)) return;
+      const failure = () => showToast(langRef.current === 'ar' ? 'تعذّر الدخول. جرّب رابط جديد.' : 'Sign-in failed. Try a new link.');
+      try {
+        const url = new URL(raw);
+        if (url.protocol + '//' + url.host + url.pathname !== NATIVE_CALLBACK) return;
+        const code = url.searchParams.get('code');
+        if (!code) return failure();
+        if (code === lastCode) return;
+        lastCode = code;
+        const { error } = await sb.auth.exchangeCodeForSession(code);
+        if (!disposed && error) failure();
+      } catch {
+        if (!disposed) failure();
+      }
     };
     const handle = CapApp.addListener('appUrlOpen', e => void open(e.url));
     void CapApp.getLaunchUrl().then(launch => open(launch?.url));
@@ -1350,7 +1352,7 @@ export function FocuzzzApp() {
       setActiveSkill(lesson.title);
     }
     setTab('focus');
-    setOpenSkill(null);
+
     requestAnimationFrame(() => {
       mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     });
@@ -1672,21 +1674,14 @@ export function FocuzzzApp() {
     });
   };
 
-  const handleAuthSuccess = (user: User, name?: string) => {
-    try {
-      window.localStorage.removeItem('focuzzz_guest_mode');
-    } catch { }
-
-    if (name) setUserName(name);
-    setAuth('app');
-    setAuthGateOpen(false);
-
-
+  // Resume the requested action for email, OAuth and magic-link sessions alike.
+  useEffect(() => {
+    if (!supaUser || !pendingAction || recovering) return;
     if (pendingAction === 'lounge') setTab('lounge');
     else if (pendingAction === 'friends') setFriendsModalOpen(true);
     else if (pendingAction === 'upload') setUploadCourseOpen(true);
     setPendingAction(null);
-  };
+  }, [supaUser, pendingAction, recovering]);
 
   const handleUpdateAvatar = async (url: string | null, idx: number) => {
     if (supaUser) {
@@ -1724,12 +1719,12 @@ export function FocuzzzApp() {
   const backAction = useRef<() => void>(() => {});
   backAction.current = () => {
     if (recovering) setRecovering(false);
-    else if (authGateOpen) setAuthGateOpen(false);
+    else if (authGateOpen) { setAuthGateOpen(false); setPendingAction(null); }
     else if (themeSheetOpen) setThemeSheetOpen(false);
     else if (uploadCourseOpen) setUploadCourseOpen(false);
     else if (friendsModalOpen) setFriendsModalOpen(false);
     else if (roomsModalOpen) setRoomsModalOpen(false);
-    else if (openSkill) setOpenSkill(null);
+    else if (auth !== 'app') closeAuth();
     else if (receipt) setReceipt(null);
     else if (run && !miniPlayer) showToast(L.holdToExit);
     else if (tab !== 'focus') setTab('focus');
@@ -1746,16 +1741,19 @@ export function FocuzzzApp() {
     { k: 'focus', label: L.nav.focus, d: 'M12 6v6l4 2 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z' },
     { k: 'tasks', label: L.nav.tasks, d: 'M9 6h11 M9 12h11 M9 18h11 M4.5 6l1 1 2-2 M4.5 12l1 1 2-2 M4.5 18l1 1 2-2' },
     { k: 'lounge', label: L.nav.lounge, d: 'M4 20h16 M8 20v-5h8v5 M10 15l1.2-6h1.6L14 15' },
-    { k: 'path', label: L.nav.path, d: 'M5 19l4-6 4 2 6-9' },
+    { k: 'courses', label: L.nav.courses, d: 'M4 5h16v14H4z M10 9l5 3-5 3z' },
     { k: 'pulse', label: L.nav.pulse, d: 'M3 12h4l2.5-6 4 12 3-8 1.5 2H21' },
   ];
 
   const myFriendCode = supaUser ? `@${userName || supaUser.email?.split('@')[0] || supaUser.id.slice(0, 8)}` : '—';
 
-  if (!clientReady || !authReady) {
+  if (!clientReady) {
     return (
       <div className="pwa-stage">
-        <div className="pwa-shell flex flex-col" />
+        <div className="pwa-shell flex flex-col items-center justify-center gap-2" role="status">
+          <img src="/logo.png" alt="" width={56} height={56} className="rounded-2xl" />
+          <span className="font-fun text-lg font-bold">Focuzzz</span>
+        </div>
       </div>
     );
   }
@@ -1805,28 +1803,21 @@ export function FocuzzzApp() {
         )}
 
         {auth !== 'app' ? (
-          <div className="flex-1 overflow-y-auto no-scrollbar">
+          <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar" key="account">
             <AuthScreen
               lang={lang}
               theme={theme}
               userName={userName}
               avatarIdx={avatarIdx}
               pendingInvite={pendingInvite}
-              initialView={authInitialView}
+              initialSignup={auth === 'signup'}
               onPickAvatar={(idx) => {
                 setAvatarIdx(idx);
                 saveStore('guest_av', idx);
               }}
               onOpenThemeSheet={() => setThemeSheetOpen(true)}
               onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
-              onAuthSuccess={handleAuthSuccess}
-              onContinueGuest={() => {
-                try {
-                  window.localStorage.setItem('focuzzz_guest_mode', 'true');
-                } catch { }
-                setAuth('app');
-              }}
-              onOpenWebsite={openFocuzzzWebsite}
+              onContinueGuest={closeAuth}
             />
           </div>
         ) : (
@@ -1908,7 +1899,6 @@ export function FocuzzzApp() {
                   onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
                   onGoTasks={() => setTab('tasks')}
                   onGoPulse={() => setTab('pulse')}
-                  onSignInNow={openSignInForm}
                   onSwitchTask={() => {
                     resetActiveTimer(mode);
                     setActiveTaskId(null);
@@ -1962,13 +1952,10 @@ export function FocuzzzApp() {
               {tab === 'tasks' && (
                 <TasksTab
                   lang={lang}
-                  isGuest={isGuest}
                   tasks={tasks}
                   courses={courses}
-                  skills={liveSkills}
                   activeTaskId={activeTaskId}
                   videoProgressMap={videoProgressMap}
-                  onSignInNow={openSignInForm}
                   onVideoLockedHint={showVideoLockedHint}
                   onToggleDone={(id) => {
                     const target = tasks.find((t) => t.id === id);
@@ -2028,6 +2015,7 @@ export function FocuzzzApp() {
                   hideAllRanks={hideAllRanks}
                   loungeSeg={loungeSeg}
                   onSignInNow={openSignInForm}
+                  onSignUp={() => setAuth('signup')}
                   onChangeSeg={setLoungeSeg}
                   onToggleRanks={() => setHideAllRanks((v) => !v)}
                   onOpenRooms={() => setRoomsModalOpen(true)}
@@ -2104,12 +2092,10 @@ export function FocuzzzApp() {
                 />
               )}
 
-              {tab === 'path' && (
+              {tab === 'courses' && (
                 <CoursesTab
                   lang={lang}
-                  isGuest={isGuest}
                   communityCourses={courses}
-                  onSignInNow={openSignInForm}
                   onOpenUpload={() => requireAuth('upload', () => setUploadCourseOpen(true))}
                   onToggleEnroll={(id) => {
                     let nextEnrolled = true;
@@ -2159,7 +2145,6 @@ export function FocuzzzApp() {
                     showToast(L.taskLinkedToast.replace('{t}', ls.title[lang]));
                   }}
                   onWatchLesson={handleOpenMiniPlayer}
-                  onOpenWebsite={openFocuzzzWebsite}
                 />
               )}
 
@@ -2196,7 +2181,6 @@ export function FocuzzzApp() {
                     const error = await signOutUser();
                     if (error) showToast(lang === 'ar' ? 'تعذّر تسجيل الخروج. حاول تاني.' : 'Sign out failed. Try again.');
                   }}
-                  onOpenWebsite={openFocuzzzWebsite}
                   onDeleteAccount={async () => {
                     if (supaUser) {
                       const res = await deleteUserAccountData(supaUser);
@@ -2221,8 +2205,9 @@ export function FocuzzzApp() {
                     setChatMsgs([]);
                     setPhotoUrl(null);
                     setUserName('');
-                    setAuthInitialView('welcome');
-                    setAuth('login');
+                    setAuth('app');
+                    setTab('focus');
+                    void hydrateUserData(null);
                     showToast(
                       lang === 'ar' ? 'تم حذف بيانات الحساب بنجاح' : 'Account data deleted'
                     );
@@ -2314,12 +2299,11 @@ export function FocuzzzApp() {
         <Modals
           lang={lang}
           theme={theme}
-          receipt={receipt}
+          receipt={auth === 'app' ? receipt : null}
           themeSheetOpen={themeSheetOpen}
           uploadCourseOpen={uploadCourseOpen}
           friendsModalOpen={friendsModalOpen}
           roomsModalOpen={roomsModalOpen}
-          openSkill={openSkill}
           friends={liveFriends}
           rooms={rooms}
           userName={userName}
@@ -2332,7 +2316,7 @@ export function FocuzzzApp() {
             setUploadCourseOpen(false);
             setFriendsModalOpen(false);
             setRoomsModalOpen(false);
-            setOpenSkill(null);
+
           }}
           onShareReceipt={handleShareReceipt}
           onStartBreak={(mins) => {
@@ -2432,32 +2416,6 @@ export function FocuzzzApp() {
             showToast(L.joinOk.replace('{r}', created.name));
             return true;
           }}
-          onStartSkill={(sk) => {
-            setActiveSkill(sk.title);
-            setActiveTaskId(null);
-            setOpenSkill(null);
-            setTab('focus');
-            startOrResumeTimer({ nextMode: 'up', resetElapsed: true, taskId: null, skill: sk.title });
-          }}
-          onAddSkillTask={(sk) => {
-            if (tasks.some((t) => t.skill === sk.title && !t.done)) {
-              showToast(L.alreadyLinkedToast);
-              return;
-            }
-            const newTask: TaskItem = {
-              id: crypto.randomUUID(),
-              title: sk.title,
-              tag: 'study',
-              min: 35,
-              done: false,
-              skill: sk.title,
-            };
-            const next = [newTask, ...tasks];
-            setTasks(next);
-            saveTaskItem(supaUser, newTask, next);
-            setOpenSkill(null);
-            showToast(L.taskLinkedToast.replace('{t}', sk.title));
-          }}
         />
 
         {/* Undo Delete Toast (5s) */}
@@ -2501,7 +2459,6 @@ export function FocuzzzApp() {
     </div>
   );
 }
-
 
 function RecoveryForm({ lang, onClose }: { lang: LangKey; onClose: () => void }) {
   const ar = lang === 'ar';

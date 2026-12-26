@@ -20,6 +20,6 @@ The Android workflow now builds once and fails if Capacitor sync or plugin regis
 ## Verification
 
 - `npm test` runs Supabase client tests with a local HTTP transport.
-- With Playwright installed run `node tests/smoke.cjs` and `node tests/account.cjs` after building. Set CHROMIUM_PATH or install Chromium via Playwright. Tests intercept external calls.
+- With Playwright installed run `node tests/smoke.cjs`, `node tests/signup.cjs` and `node tests/account.cjs` after building. Set CHROMIUM_PATH or install Chromium via Playwright. Tests intercept external calls.
 - Run `node /absolute/path/to/mobile/tests/database.mjs` from the shared web repository with its integration harness and dependencies installed. This tests the migration on disposable PGlite tables and two fake accounts.
 - Real production account writes, provider redirects, the Android keyboard, system back behavior, alarms, and native app blocking still require staging or device checks. Pending changes are stored on this device and retry on reconnect. Do not clear app storage before sync completes.

@@ -1,4 +1,7 @@
-**Mobile 1.1.1** — Follow [MOBILE_RELEASE.md](MOBILE_RELEASE.md) for the shared web database, Android build and verification. The original standalone SQL setup below is for legacy installations only.
+Mobile opens directly in local study mode. Rooms, friends and course publishing require a session.
+The mobile course library is independent of the web and desktop roadmaps.
+
+**Mobile 1.1.2** — Follow [MOBILE_RELEASE.md](MOBILE_RELEASE.md) for the shared web database, Android build and verification. The original standalone SQL setup below is for legacy installations only.
 
 <div align="center">
 
@@ -37,9 +40,9 @@ Most productivity timers feel sterile and isolating, while social study apps oft
 - **Ambient Sound Pills:** Balanced `2×2` ambient atmosphere selector (*Late Night Rain*, *Deep Orbit*, *Quiet Library*, *Warm Café*).
 
 ### 2. Guest Mode vs. Authenticated Account Sync
-- **First-Launch Welcome Screen:** Clean choice between **Sign In / Sign Up** and **Continue as Guest (Solo Focus)**, plus a prominent one-tap **`Sign In`** button in the header of every tab while in Guest Mode.
+- **First launch** opens the focus timer immediately. Sign in from Pulse or the room directory. Back returns to studying.
 - **Guest Mode (Solo Study — No Account Required):** Full access to the solo Focus Timer, local daily Tasks (`localStorage`), local daily/weekly stats & streak, and browsing Courses.
-- **Authenticated Sync (Supabase Auth):** Unlocks Live Study Rooms (`Lounge`), Friends (`+ Add Friend`), permanent compressed `320×320` profile photo uploads to **Supabase Storage** (`avatars` bucket + `profiles.avatar_url` + Auth metadata with `referrerPolicy="no-referrer"`), cross-device streak & task syncing, and automatic one-time Guest-to-Account task migration on login.
+- **Account sync** adds live rooms, friends, course publishing and shared progress. Guest tasks and sessions transfer to the account on sign-in. Compressed avatars are stored in the profile.
 
 ### 3. Live Co-Study Lounge (YPT-Style Study Rooms)
 - **Real-Time Desk Lamps & Ticking Timers:** Powered by **Supabase Realtime Presence & Broadcast** (`focuzzz-room:<roomId>`), displaying live `studying` vs. `break` desk-lamp states, real user avatars, live ticking timers, and dynamic ranking (up to **50 members** per room).
@@ -84,8 +87,8 @@ focuzzz-app/
 │   └── page.tsx                 # App entry point
 ├── components/
 │   ├── AdminMonitor.tsx         # Role-gated Admin Activity Monitor (users + co-study feed)
-│   ├── AuthScreen.tsx           # Welcome screen, Supabase Auth form & Sleeping-Cat Auth Gate
-│   ├── CoursesTab.tsx           # Structured YouTube courses, community uploads & Pathly footer
+│   ├── AuthScreen.tsx           # Optional sign-in, account creation and email confirmation
+│   ├── CoursesTab.tsx           # Video lessons and community courses
 │   ├── FocusTab.tsx             # Giant timer, Goal Ring, mascot, 2x2 mood pills & room strip
 │   ├── FocuzzzApp.tsx           # Main client orchestrator, Realtime engine & state sync
 │   ├── LoungeTab.tsx            # YPT-style ranked pods, 180d chat, friends & Guest lock card

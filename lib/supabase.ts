@@ -1,4 +1,4 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
 export const SUPABASE_URL =
@@ -11,8 +11,8 @@ export const SUPABASE_KEY =
   // still reach the backend; row-level security is what protects the data.
   'sb_publishable_siWMqJZvScgjYzHNybKptQ_wxYAxr8B';
 
-export const APP_VERSION = '1.1.1';
-export const BUILD_NUMBER = 3;
+export const APP_VERSION = '1.1.2';
+export const BUILD_NUMBER = 4;
 export const SUPPORT_EMAIL = 'a7medmo2511@gmail.com';
 
 export const FOCUZZZ_WEB_ORIGIN =
@@ -21,6 +21,24 @@ export const FOCUZZZ_WEB_ORIGIN =
   'https://focuzzz-study.vercel.app';
 
 export const NATIVE_CALLBACK = 'app.focuzzz.mobile://auth/callback';
+
+export const AuthBrowser = registerPlugin<{ open(options: { url: string }): Promise<void> }>('AuthBrowser');
+
+// A disconnected device must never wait indefinitely for a session or sign-up request.
+export async function fetchWithDeadline(input: RequestInfo | URL, init?: RequestInit) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  const cancel = () => controller.abort();
+  const signal = init?.signal;
+  if (signal?.aborted) cancel();
+  signal?.addEventListener('abort', cancel);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener('abort', cancel);
+  }
+}
 
 export function authRedirect() {
   if (Capacitor.isNativePlatform()) return NATIVE_CALLBACK;
@@ -35,6 +53,7 @@ export function getSupabaseClient(): SupabaseClient | null {
   if (!isSupabaseConfigured) return null;
   if (!client) {
     client = createClient(SUPABASE_URL, SUPABASE_KEY, {
+      global: { fetch: fetchWithDeadline },
       auth: {
         persistSession: true,
         autoRefreshToken: true,

@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(FocusBlockerPlugin.class);
+        registerPlugin(AuthBrowserPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
 

@@ -19,23 +19,14 @@ export const STRUCTURED_COURSES: StructuredCourse[] = [
     id: 'sc-de',
     subjectKey: 'data-eng',
     title: {
-      ar: 'أساسيات هندسة البيانات: خارطة الطريق والنمذجة',
-      en: 'Data Engineering Foundations: Roadmap & Modeling',
+      ar: 'نمذجة البيانات',
+      en: 'Data Modeling',
     },
-    instructor: 'techTFQ · Pragmatic Works',
+    instructor: 'Pragmatic Works',
     level: { ar: 'مبتدئ', en: 'Beginner' },
-    totalDuration: '20m',
-    playlistUrl: 'https://www.youtube.com/watch?v=f1biHhDyoS4',
+    totalDuration: '9m',
+    playlistUrl: 'https://www.youtube.com/watch?v=mPnnygpy2lY',
     lessons: [
-      {
-        id: 'ls-de-1',
-        videoId: 'f1biHhDyoS4',
-        title: { ar: 'خارطة طريق مهندس البيانات 2026', en: 'Data Engineer Roadmap 2026' },
-        channel: 'techTFQ',
-        duration: '10:43',
-        subjectKey: 'data-eng',
-        url: 'https://www.youtube.com/watch?v=f1biHhDyoS4',
-      },
       {
         id: 'ls-de-2',
         videoId: 'mPnnygpy2lY',

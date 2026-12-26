@@ -1,6 +1,6 @@
 import { RealtimeChannel, User } from '@supabase/supabase-js';
 import { loadStore, saveStore } from './storage';
-import { authRedirect, SUPABASE_KEY, SUPABASE_URL, getSupabaseClient } from './supabase';
+import { AuthBrowser, fetchWithDeadline, authRedirect, SUPABASE_KEY, SUPABASE_URL, getSupabaseClient } from './supabase';
 import {
   ActivityEventType,
   ActivityLogEntry,
@@ -8,8 +8,6 @@ import {
   ChatMessage,
   CommunityCourse,
   FriendItem,
-  LiveSkill,
-  LiveTrack,
   RoomJoinRequest,
   RoomMember,
   StudyRoom,
@@ -140,7 +138,7 @@ export function extractInviteCode(raw: string): string {
 export async function fetchEnabledAuthProviders(): Promise<{ email: boolean; google: boolean }> {
   if (!SUPABASE_URL || !SUPABASE_KEY) return { email: true, google: false };
   try {
-    const res = await fetch(`${SUPABASE_URL}/auth/v1/settings`, {
+    const res = await fetchWithDeadline(`${SUPABASE_URL}/auth/v1/settings`, {
       headers: { apikey: SUPABASE_KEY },
     });
     if (!res.ok) return { email: true, google: false };
@@ -221,19 +219,19 @@ export async function resetUserPassword(email: string) {
 export async function signInWithGoogle() {
   const sb = getSupabaseClient();
   if (!sb) return { error: 'Supabase is not configured.' };
-  const providers = await fetchEnabledAuthProviders();
-  if (!providers.google) {
-    return {
-      error:
-        'Google sign-in is not enabled on this Focuzzz backend yet. Please sign in with Email/Password or Magic Link.',
-    };
-  }
   const redirectTo = authRedirect();
   const native = redirectTo.startsWith('app.focuzzz.mobile:');
   const { data, error } = await sb.auth.signInWithOAuth({
     provider: 'google', options: { redirectTo, skipBrowserRedirect: native },
   });
-  if (native && data.url) window.open(data.url, '_system');
+  if (native && !error) {
+    if (!data.url) return { error: 'Sign-in link unavailable.' };
+    try {
+      await AuthBrowser.open({ url: data.url });
+    } catch {
+      return { error: 'Could not open a browser. Try signing in with email.' };
+    }
+  }
   return { error: error?.message ?? null };
 }
 
@@ -544,62 +542,6 @@ export async function updateUserDailyGoal(user: User | null, minutes: number): P
   saveStore(user ? `daily_goal_${user.id}` : 'guest_daily_goal', clamped);
   if (!user) return;
   await enqueue(user, { kind: 'goal', id: 'daily', minutes: clamped });
-}
-
-/** 2. Real Focuzzz `tracks` & `skills` (+ `skill_progress`) */
-export async function loadPathlyTrackAndSkills(user: User | null): Promise<{
-  track: LiveTrack | null;
-  skills: LiveSkill[];
-}> {
-  const sb = getSupabaseClient();
-  if (!sb) return { track: null, skills: [] };
-  try {
-    const [{ data: trData }, { data: skData }] = await Promise.all([
-      sb.from('tracks').select('id, slug, title, title_en, description, description_en').limit(1),
-      sb.from('skills').select('id, slug, title, description, exercise').limit(50),
-    ]);
-
-    const doneSet = new Set<string>();
-    if (user) {
-      const { data: progData } = await sb
-        .from('skill_progress')
-        .select('skill_id, state')
-        .eq('user_id', user.id);
-      if (progData) {
-        for (const p of progData as any[]) {
-          if (p.state === 'done' || p.state === 'completed') {
-            doneSet.add(String(p.skill_id));
-          }
-        }
-      }
-    }
-
-    const row = trData?.[0] as any;
-    const track: LiveTrack | null = row
-      ? {
-        id: row.id,
-        slug: row.slug,
-        title: row.title,
-        titleEn: row.title_en || row.title,
-        description: row.description || '',
-        descriptionEn: row.description_en || row.description || '',
-      }
-      : null;
-
-    const skills: LiveSkill[] = (skData || []).map((s: any) => ({
-      id: String(s.id),
-      slug: s.slug || '',
-      title: s.title || '',
-      description: s.description || '',
-      exercise: s.exercise || '',
-      done: doneSet.has(String(s.id)),
-    }));
-
-    return { track, skills };
-  } catch (err) {
-    console.warn('[Focuzzz] loadPathlyTrackAndSkills error:', err);
-    return { track: null, skills: [] };
-  }
 }
 
 /** 3. Real `study_sessions` + Accurate Day-by-Day Streak & Daily Focus Goal calculation */

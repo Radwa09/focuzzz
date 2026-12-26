@@ -28,6 +28,7 @@ export function LoungeTab({
   hideAllRanks,
   loungeSeg,
   onSignInNow,
+  onSignUp,
   onChangeSeg,
   onToggleRanks,
   onOpenRooms,
@@ -54,6 +55,7 @@ export function LoungeTab({
   hideAllRanks: boolean;
   loungeSeg: 'members' | 'prod' | 'chat';
   onSignInNow: () => void;
+  onSignUp: () => void;
   onChangeSeg: (s: 'members' | 'prod' | 'chat') => void;
   onToggleRanks: () => void;
   onOpenRooms: () => void;
@@ -220,15 +222,7 @@ export function LoungeTab({
           {L.studyRoom}
         </span>
         <div className="flex items-center gap-1.5">
-          {isGuest ? (
-            <button
-              type="button"
-              onClick={onSignInNow}
-              className="primary-btn h-7 px-3 rounded-full text-[11px] font-bold cursor-pointer"
-            >
-              {L.signInNow}
-            </button>
-          ) : (
+          {!isGuest && (
             <>
               <button
                 type="button"
@@ -317,7 +311,7 @@ export function LoungeTab({
       {isGuest ? (
         <div
           id="lounge-guest-lock"
-          className="card-panel anim-up p-6 rounded-3xl text-center mt-6"
+          className="card-panel p-6 rounded-3xl text-center mt-6"
           style={{ borderColor: 'var(--line-strong)', boxShadow: '0 0 30px var(--halo)' }}
         >
           <StandaloneCatMascot mode="sleep" compact />
@@ -325,12 +319,14 @@ export function LoungeTab({
           <p className="text-xs mt-2 mb-0 leading-relaxed" style={{ color: 'var(--muted)' }}>
             {L.loungeLockSub}
           </p>
-          <button
-            type="button"
-            onClick={onSignInNow}
-            className="primary-btn mt-5 w-full h-11 rounded-2xl text-xs font-bold cursor-pointer"
-          >
-            {L.signInNowBtn}
+          <button type="button" id="room-create-account" onClick={onSignUp}
+            className="primary-btn mt-5 w-full min-h-11 rounded-2xl text-sm font-bold cursor-pointer">
+            {L.signupBtn}
+          </button>
+          <button type="button" id="room-sign-in" onClick={onSignInNow}
+            className="card-panel press mt-2 w-full min-h-11 rounded-2xl text-sm font-semibold cursor-pointer"
+            style={{ color: 'var(--ink)' }}>
+            {L.loginBtn}
           </button>
         </div>
       ) : !activeRoom || showDirectory ? (
@@ -523,7 +519,7 @@ export function LoungeTab({
       )}
 
       {/* Real Friends & Requests Strip (Always visible in Lounge for signed-in users) */}
-      {(() => {
+      {!isGuest && (() => {
         const incomingFriendReqs = friends.filter((f) => f.friendshipStatus === 'pending_incoming');
         const acceptedFriends = friends.filter((f) => f.friendshipStatus === 'accepted');
         return (

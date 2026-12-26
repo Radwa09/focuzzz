@@ -30,7 +30,7 @@ import {
 } from '@/lib/focusBlocker';
 import { LangKey, PrivacySettings } from '@/types/focuzzz';
 import { AdminMonitor } from './AdminMonitor';
-import { AvatarSVG, UserAvatar, WebCalloutCard } from './MascotAndAvatars';
+import { AvatarSVG, UserAvatar } from './MascotAndAvatars';
 
 export function PulseTab({
   lang,
@@ -54,7 +54,6 @@ export function PulseTab({
   onOpenThemeSheet,
   onPickLang,
   onSignOut,
-  onOpenWebsite,
   onDeleteAccount,
 }: {
   lang: LangKey;
@@ -78,7 +77,6 @@ export function PulseTab({
   onOpenThemeSheet: () => void;
   onPickLang: (l: LangKey) => void;
   onSignOut: () => void;
-  onOpenWebsite: () => void;
   onDeleteAccount: () => Promise<{ ok: boolean; error: string | null }>;
 }) {
   const L = TXT[lang];
@@ -1169,7 +1167,6 @@ export function PulseTab({
         </div>
       )}
 
-      <WebCalloutCard text={L.webBannerText} btnLabel={L.webBannerBtn} onOpen={onOpenWebsite} />
     </div>
   );
 }
