@@ -19,7 +19,7 @@ private final class FocuzzzController: CAPBridgeViewController {
 public final class AuthBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "AuthBrowserPlugin"
     public let jsName = "AuthBrowser"
-    public let pluginMethods = [CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise)]
+    public let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise)]
 
     @objc public func open(_ call: CAPPluginCall) {
         guard let raw = call.getString("url"),

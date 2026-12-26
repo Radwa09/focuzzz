@@ -2,11 +2,23 @@
 
 Based on Radwa09/focuzzz at 171d6c9eb93786df71d8fa08d24a1971dc5632cb. The Android app bundles a static Next.js export and connects directly to Supabase. It does not use the cookie-based Pathly API.
 
-## Build
+## Direct Android updates
 
-Use Node 24, JDK 21 and Android platform 37. From the root of this standalone project, run `npm ci`, `npm test` and `npm run build:capacitor`. In the android directory run `./gradlew assembleDebug` or `gradlew.bat assembleDebug` on Windows. Do not publish the debug key as a production signing key.
+Focuzzz Stable uses `app.focuzzz.mobile.direct` starting with build 5. The store package is separate. Older downloaded 1.1.1 and 1.1.2 builds used different, temporary debug keys. Keep the old app installed during migration. Finish the session, connect to the network and sign into the same account in both apps. Choose Stable for the sign-in link when prompted. Verify tasks and focus history in Stable. Guest preferences, unsynced data and local video progress remain in the old app. No uninstall is required.
 
-The Android workflow now builds once and fails if Capacitor sync or plugin registration fails. The existing main-branch workflow publishes releases, so verify on a staging project first.
+1. Use Node 24, JDK 21 and Android platform 37. Increment Android versionCode and versionName and the mobile version constants for each update. Run `npm ci`, `npm test`, `npm run build:capacitor`, then `./gradlew -Pdirect assembleRelease` inside android. Alternatively, extract the matching GitHub Actions artifact `Focuzzz-Android-unsigned` after verifying its digest.
+2. On the Windows signing computer, run the following command from the project root with the real paths for the unsigned input, previous signed APK and new output.
+
+```powershell
+./scripts/sign-direct.ps1 -Apk Focuzzz-unsigned.apk -Previous Focuzzz-Stable-1.1.3.apk -Output Focuzzz-Stable-1.1.4.apk
+```
+
+3. The first build (5) omits `-Previous`. The signer checks package, signature and increasing version. Keep the certificate SHA-256 pinned to `dfcdc342e8add15a45fe043eeea7dc930a1d2758ec9ebaaccb3a165933893dff`. Install over the existing Stable app and verify local data. Never distribute a debug build as an update. The main branch skips store publishing when store credentials are absent.
+4. The signing key is in the signing user's private `.focuzzz-signing` folder. The Windows-protected password is tied to that Windows profile. Before replacing the computer or reinstalling Windows, run `./scripts/backup-signing.ps1 -Destination X:/Focuzzz-backup.p12` to an offline drive with a new password stored separately in a password manager. Keep secrets outside the repository. Restore the keystore under the filename `focuzzz.p12` in a private folder with the same name on the new PC. Restore the encrypted password using `Read-Host -AsSecureString | ConvertFrom-SecureString | Set-Content "$HOME/.focuzzz-signing/release.dpapi"`. Confirm the certificate fingerprint and alias `focuzzz` before publishing.
+
+## iPhone and iPad
+
+Run `npm ci` and `npm run build:ios` on macOS to generate the Swift package links and bundle the app. Open `ios/App/App.xcodeproj` in Xcode. Select the App target and a signing team. Choose a registered device and enable automatic signing for local installation. The iOS workflow builds for iOS 16+ and produces a simulator archive and an unsigned device IPA. Install the extracted simulator App.app on a booted simulator with `xcrun simctl install booted App.app`. Physical devices need Apple signing. Android app blocking and the live Android notification are platform-specific. iOS schedules the session-end alert.
 
 ## Backend rollout
 
