@@ -29,3 +29,12 @@ next-env.d.ts
 
 /test-results/
 *.log
+*.p12
+*.jks
+*.keystore
+*.pfx
+*.mobileprovision
+*.dpapi
+*.ipa
+*.apk
+*.aab

@@ -11,8 +11,8 @@ export const SUPABASE_KEY =
   // still reach the backend; row-level security is what protects the data.
   'sb_publishable_siWMqJZvScgjYzHNybKptQ_wxYAxr8B';
 
-export const APP_VERSION = '1.1.2';
-export const BUILD_NUMBER = 4;
+export const APP_VERSION = '1.1.3';
+export const BUILD_NUMBER = 5;
 export const SUPPORT_EMAIL = 'a7medmo2511@gmail.com';
 
 export const FOCUZZZ_WEB_ORIGIN =

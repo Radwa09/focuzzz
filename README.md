@@ -1,7 +1,7 @@
 Mobile opens directly in local study mode. Rooms, friends and course publishing require a session.
 The mobile course library is independent of the web and desktop roadmaps.
 
-**Mobile 1.1.2** — Follow [MOBILE_RELEASE.md](MOBILE_RELEASE.md) for the shared web database, Android build and verification. The original standalone SQL setup below is for legacy installations only.
+**Mobile 1.1.3** — Follow [MOBILE_RELEASE.md](MOBILE_RELEASE.md) for the shared web database, Android signing, iOS builds and verification. The original standalone SQL setup below is for legacy installations only.
 
 <div align="center">
 

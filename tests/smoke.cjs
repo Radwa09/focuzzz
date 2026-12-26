@@ -13,7 +13,7 @@ server.listen(0,'127.0.0.1',async()=>{
  try{
  browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH || undefined});
  const base='http://127.0.0.1:'+server.address().port;
- for(const [lang,width,height] of [['en',360,740],['ar',320,640],['en',412,915]]) {
+ for(const [lang,width,height] of [['en',360,740],['ar',320,640],['en',412,915],['en',480,300],['ar',568,320],['en',844,390],['ar',768,1024],['en',1024,768],['ar',1366,1024]]) {
  const p=await browser.newPage({viewport:{width,height},isMobile:true,hasTouch:true,serviceWorkers:'block'});
  fs.mkdirSync('test-results',{recursive:true});
  const errors=[];
@@ -65,6 +65,19 @@ server.listen(0,'127.0.0.1',async()=>{
  await p.locator('#timer-toggle-btn').click();
  await p.locator('#immersive-focus-overlay').waitFor();
  await snap('running');
+ const checkSession = async () => {
+   const viewport = p.viewportSize();
+   for (const id of ['immersive-timer-clock','hold-to-exit-btn']) {
+     const box = await p.locator('#'+id).boundingBox();
+     assert.ok(box && box.y >= 0 && box.x >= 0 && box.x+box.width <= viewport.width && box.y+box.height <= viewport.height,
+       id+' clipped at '+JSON.stringify(viewport)+' '+JSON.stringify(box));
+   }
+ };
+ await checkSession();
+ await p.setViewportSize({width:height,height:width});
+ await p.waitForTimeout(300);
+ await checkSession();
+ await snap('rotated');
  await p.reload();
  await p.locator('#immersive-focus-overlay').waitFor();
  assert.deepEqual(errors,[]);

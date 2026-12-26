@@ -243,7 +243,7 @@ export function TasksTab({
         </button>
       </div>
 
-      <div className="mt-4 flex flex-col gap-2.5">
+      <div className="task-list study-cards mt-4 flex flex-col gap-2.5">
         {isEditingNew && renderEditCard()}
 
         {tasks.length === 0 && !isEditingNew && (

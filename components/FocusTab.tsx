@@ -233,7 +233,7 @@ export function FocusTab({
     }
 
     return (
-      <div className="flex items-center justify-center gap-3 mt-4">
+      <div className="timer-controls flex items-center justify-center gap-3 mt-4">
         <button
           type="button"
           onClick={onRestart}
@@ -269,7 +269,7 @@ export function FocusTab({
   };
 
   return (
-    <div>
+    <div className={miniPlayer ? "video-dashboard" : "focus-dashboard"}>
       {/* Exact Focuzzz Header: Avatar + Logo + Non-Truncating Focuzzz + Streak & Compact Guest + Themes + ع */}
       <header className="focus-header fo-dim flex items-center justify-between gap-1.5 pb-3" style={{ borderBottom: '1px solid var(--line)' }}>
         <div className="flex items-center gap-2 min-w-0">
@@ -668,8 +668,8 @@ export function FocusTab({
         <div
           className={
             isLavender
-              ? 'relative -mx-4 px-4 pt-3 pb-5 mt-2 text-center overflow-hidden'
-              : 'mt-2 text-center'
+              ? 'focus-dial relative -mx-4 px-4 pt-3 pb-5 mt-2 text-center overflow-hidden'
+              : 'focus-dial mt-2 text-center'
           }
         >
           {/* Scenic Lavender Mountain Cabin Background — STRICTLY on Study Violet (Lavender) theme ONLY */}

@@ -1,0 +1,55 @@
+name: Focuzzz for iPhone and iPad
+
+on:
+  push:
+    branches: [main, 'codex/mobile-study-sync']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm test
+      - name: Bundle the app and register native plugins
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL || 'https://jmlywnencedbherpyayr.supabase.co' }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_siWMqJZvScgjYzHNybKptQ_wxYAxr8B' }}
+          NEXT_PUBLIC_FOCUZZZ_WEB_ORIGIN: ${{ secrets.NEXT_PUBLIC_FOCUZZZ_WEB_ORIGIN || 'https://focuzzz-study.vercel.app' }}
+        run: |
+          npm run build:ios
+          test -s ios/App/App/public/index.html
+          plutil -lint ios/App/App/Info.plist
+      - name: Compile simulator and device builds
+        run: |
+          set -eo pipefail
+          xcodebuild -version
+          for platform in iphonesimulator iphoneos; do
+            xcodebuild -quiet -project ios/App/App.xcodeproj -scheme App -configuration Release \
+              -sdk "$platform" -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO build
+            app="$RUNNER_TEMP/build/Build/Products/Release-$platform/App.app"
+            test -s "$app/public/index.html"
+            if [ "$platform" = iphonesimulator ]; then
+              codesign --force --deep --sign - "$app"
+              ditto -c -k --keepParent "$app" Focuzzz-Simulator.zip
+            else
+              mkdir Payload
+              ditto "$app" Payload/App.app
+              ditto -c -k --keepParent Payload Focuzzz-unsigned.ipa
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Focuzzz-iOS
+          path: |
+            Focuzzz-Simulator.zip
+            Focuzzz-unsigned.ipa
+          if-no-files-found: error

@@ -314,32 +314,8 @@ body {
   width: clamp(220px, 66vw, 256px);
   height: clamp(220px, 66vw, 256px);
 }
-@media (min-width: 768px) and (min-height: 600px) and (pointer: fine) {
-  .pt-safe {
-    padding-top: 12px;
-  }
-  .pb-safe {
-    padding-bottom: 16px;
-  }
-  .px-safe {
-    padding-left: 16px;
-    padding-right: 16px;
-  }
-  .bottom-nav-safe {
-    bottom: 12px;
-    left: 12px;
-    right: 12px;
-  }
-  .top-safe-banner {
-    top: 44px;
-  }
-  .dial-fluid {
-    width: 256px;
-    height: 256px;
-  }
-}
 
-/* Adaptive Mobile App Frame: Edge-to-edge 100dvh on mobile (<768px), floating 393x852px Phone Shell on desktop (md+) */
+/* Full viewport in both orientations. */
 .pwa-stage {
   min-height: 100dvh;
   width: 100%;
@@ -358,23 +334,6 @@ body {
   background: radial-gradient(circle at 50% 0%, var(--bg2) 0%, var(--bg) 56%);
 }
 
-@media (min-width: 768px) and (min-height: 600px) and (pointer: fine) {
-  .pwa-stage {
-    padding: 18px;
-  }
-  .pwa-shell {
-    width: 393px;
-    height: min(852px, calc(100dvh - 36px));
-    padding-top: 0;
-    border-radius: 44px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    box-shadow:
-      0 0 0 8px rgba(18, 18, 24, 0.92),
-      0 0 0 9.5px rgba(255, 255, 255, 0.1),
-      0 32px 90px rgba(0, 0, 0, 0.78),
-      0 0 70px var(--halo);
-  }
-}
 
 .no-scrollbar {
   scrollbar-width: none;
@@ -676,4 +635,80 @@ button:focus-visible {
 }
 @media (max-height: 480px) {
   .auth-editor [data-mascot-mode] { display: none; }
+}
+
+/* Fluid frame for split screen, tablets and devices with a pointer. */
+.pwa-shell main { width: 100%; max-width: 1040px; margin-inline: auto; min-height: 0; }
+.auth-editor { max-width: 520px; margin-inline: auto; }
+.bottom-nav-safe { max-width: 640px; margin-inline: auto; }
+.pwa-shell [role=dialog], .pwa-shell > .absolute.inset-0.z-50 > div {
+  max-width: min(100% - env(safe-area-inset-left) - env(safe-area-inset-right), 580px);
+  max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 12px);
+  overflow-y: auto;
+}
+.pwa-shell .ticket-receipt[role=dialog] { max-width: 350px; }
+#immersive-focus-overlay {
+  overflow-y: auto;
+  padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+}
+#immersive-focus-overlay .focus-ring { width: min(274px, 86vw, 43dvh); height: auto; aspect-ratio: 1; flex: none; }
+#immersive-focus-overlay .focus-subject { max-width: min(290px, 92%); }
+@media (max-height: 701px) {
+  .focus-companion { display: none; }
+  #immersive-focus-overlay .focus-subject { margin-top: 8px; }
+}
+@media (min-width: 700px) {
+  .pwa-shell main { padding-inline: max(4vw, env(safe-area-inset-left)) max(4vw, env(safe-area-inset-right)); }
+  .study-cards { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: start; }
+  .study-cards > :only-child, .task-list > :not(article) { grid-column: 1/-1; }
+  .bottom-nav-safe [data-nav] { flex-direction: row; gap: 7px; }
+  .bottom-nav-safe [data-nav] span { font-size: 12px; }
+}
+@media (min-width: 700px), (min-width: 460px) and (orientation: landscape) {
+  .focus-dashboard { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); column-gap: clamp(12px,3vw,36px); }
+  .focus-dashboard > * { min-width: 0; grid-column: 1; }
+  .focus-dashboard > .focus-dial { grid-column: 2; grid-row: 1 / span 6; align-self: center; margin: 0; padding: 4px 0; border-radius: 28px; }
+  .focus-dashboard .dial-fluid { width: min(32vw, 34dvh, 320px); height: auto; aspect-ratio: 1; }
+  .focus-dashboard .timer-presets button { min-height: 42px; }
+  .focus-dashboard .timer-controls { gap: clamp(6px,1.5vw,16px); }
+  .focus-dashboard #timer-toggle-btn { min-width: 110px; padding-inline: 16px; }
+}
+@media (min-width: 700px) and (min-height: 680px) {
+  .focus-dashboard { min-height: min(80dvh, 870px); align-content: center; row-gap: 10px; }
+  .focus-dashboard .focus-header { align-self: end; }
+  .focus-dashboard .focus-dial { padding-block: 20px; }
+  .focus-dashboard .dial-fluid { width: min(37vw, 40dvh, 360px); }
+  .focus-dashboard .dial-fluid #timer-clock { font-size: clamp(48px,7vw,72px); }
+  .focus-dashboard .timer-controls { margin-top: 28px; }
+  .focus-dashboard .timer-presets { gap: 10px; }
+  .focus-dashboard .timer-presets button { padding-inline: 14px; font-size: 13px; }
+  .pwa-shell main { padding-top: max(32px,env(safe-area-inset-top)); }
+  .auth-editor { justify-content: center; }
+}
+@media (orientation: landscape) and (max-height: 580px) {
+  .pwa-shell main { padding-top: max(8px,env(safe-area-inset-top)); }
+  .focus-dashboard > .focus-dial { align-self: start; position: sticky; top: 0; }
+  .focus-dashboard .dial-fluid { width: clamp(136px,calc(100dvh - 160px - env(safe-area-inset-bottom)),224px); }
+  .focus-dashboard .timer-controls { margin-top: 7px; }
+  .focus-dashboard .dial-fluid #timer-clock { font-size: clamp(29px,10dvh,44px); }
+  .focus-dashboard .dial-fluid .inline-flex { max-width: 116px; }
+  .focus-dashboard .focus-header #theme-pill-btn span:last-child { display: none; }
+  .focus-dashboard .focus-header #theme-pill-btn { padding: 0; justify-content: center; }
+  .focus-dashboard .focus-header { padding-bottom: 6px; }
+  .bottom-nav-safe { bottom: max(4px,env(safe-area-inset-bottom)); padding-block: 3px; }
+  .bottom-nav-safe [data-nav] { min-height: 44px; }
+  #immersive-focus-overlay {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr;
+    padding-block: max(6px,env(safe-area-inset-top)) max(6px,env(safe-area-inset-bottom));
+  }
+  .focus-tools { grid-column: 1/-1; padding-top: 0; }
+  #immersive-focus-overlay .focus-ring { width: min(40vw,61dvh,270px); }
+  #immersive-focus-overlay .focus-subject { position: absolute; inset-inline-start: 100%; width: 100%; bottom: 80%; transform: translateY(50%); }
+  .focus-leave { padding-top: 48px; padding-bottom: 0; }
+  #immersive-timer-clock { font-size: min(10dvh, 46px) !important; }
+}
+@media (max-width: 680px) and (orientation: landscape) {
+  .focus-dashboard .account-badge, .focus-dashboard .focus-header img[alt=Focuzzz] { display: none; }
+  .focus-dashboard .focus-header > div { gap: 4px; }
+  .focus-dashboard .focus-header .font-fun { font-size: 13px; }
 }

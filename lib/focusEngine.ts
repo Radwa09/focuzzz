@@ -31,7 +31,7 @@ export type NotifPermState = 'granted' | 'denied' | 'prompt';
  * so Android 8+ displays heads-up notifications with the OS default notification sound & vibration.
  */
 export async function ensureNotificationChannel(): Promise<void> {
-  if (typeof window === 'undefined' || !Capacitor.isNativePlatform() || channelCreated) return;
+  if (typeof window === 'undefined' || !Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android' || channelCreated) return;
   try {
     // Repair any older channel that pointed to a non-existent res/raw/default URI
     try {
@@ -430,7 +430,8 @@ export function studyNotification(state: PersistedTimerState, lang: 'ar' | 'en',
 
 async function showTimerCard(card: ReturnType<typeof studyNotification>) {
   const { title, body, baseMs, countDown, subtitle, publicBody } = card;
-  if (countDown && baseMs <= Date.now()) return;
+  // A static, ongoing Android card would leave a stale alert in Notification Center on iOS.
+  if (Capacitor.getPlatform() === 'ios' || (countDown && baseMs <= Date.now())) return;
   if (Capacitor.isNativePlatform()) {
     try {
       const shown = await showNativeTimerNotification({

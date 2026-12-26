@@ -128,7 +128,7 @@ export function CoursesTab({
             </p>
           </div>
         )}
-        <div className="flex flex-col gap-3">
+        <div className="study-cards flex flex-col gap-3">
           {filteredStructured.map((course) => (
             <article key={course.id} className="card-panel p-3.5 rounded-2xl">
               <div className="flex items-center gap-1.5 flex-wrap">
@@ -239,7 +239,7 @@ export function CoursesTab({
             </button>
           </div>
         ) : (
-          <div className="flex flex-col gap-2.5">
+          <div className="study-cards flex flex-col gap-2.5">
             {filteredCommunity.map((c) => (
               <article key={c.id} className="card-panel p-3.5 rounded-2xl">
                 <div className="flex items-center justify-between gap-2">

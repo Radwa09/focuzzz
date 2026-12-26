@@ -172,7 +172,7 @@ export function ImmersiveFocusOverlay({
       )}
 
       {/* Top Minimal Status Strip (No Navigation, No Settings) */}
-      <div className="relative z-10 w-full flex items-center justify-between gap-2 pt-2">
+      <div className="focus-tools relative z-10 w-full flex items-center justify-between gap-2 pt-2">
         <div
           className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[10.5px] font-semibold tracking-wider uppercase backdrop-blur-md"
           style={{
@@ -207,7 +207,7 @@ export function ImmersiveFocusOverlay({
       {/* Centerpiece: Sleeping Cat Icon + Frosted Glass Ring + Tabular Clock */}
       <div className="relative z-10 flex flex-col items-center justify-center my-auto w-full">
         {/* Sleeping Cat Icon right above the clock ring */}
-        <div className="mb-2" style={{ animation: 'catBob 4.2s ease-in-out infinite' }}>
+        <div className="focus-companion mb-2" style={{ animation: 'catBob 4.2s ease-in-out infinite' }}>
           <svg
             viewBox="0 0 128 112"
             width="74"
@@ -268,7 +268,7 @@ export function ImmersiveFocusOverlay({
 
         {/* Frosted Glass Progress Ring on Study Violet; Horology Ring on Obsidian */}
         <div
-          className={`relative w-[274px] h-[274px] rounded-full flex items-center justify-center ${
+          className={`focus-ring relative w-[274px] h-[274px] rounded-full flex items-center justify-center ${
             isLavender ? 'backdrop-blur-md bg-white/65' : isObsidian ? '' : 'backdrop-blur-md bg-[#111113]/70'
           }`}
           style={{
@@ -390,7 +390,7 @@ export function ImmersiveFocusOverlay({
         </div>
 
         {/* Current Task Name & Interruption Counter */}
-        <div className="mt-4 text-center max-w-[290px]">
+        <div className="focus-subject mt-4 text-center max-w-[290px]">
           <div
             className="inline-block px-3.5 py-1.5 rounded-full text-[14px] font-semibold leading-snug truncate max-w-full backdrop-blur-md"
             style={{
@@ -420,7 +420,7 @@ export function ImmersiveFocusOverlay({
       </div>
 
       {/* Bottom Anti-Brain-Rot 3-Second Hold Button */}
-      <div className="relative z-10 flex flex-col items-center pb-3">
+      <div className="focus-leave relative z-10 flex flex-col items-center pb-3">
         <button
           type="button"
           id="hold-to-exit-btn"

@@ -8,11 +8,11 @@ const { outputText } = ts.transpileModule(source, {
 });
 const state = { run: true, startTime: Date.now(), pausedElapsedMs: 90000,
   mode: 25, targetDurationMs: 1500000, sessionType: 'focus' };
-function setup(permission = 'granted') {
+function setup(permission = 'granted', platform = 'android') {
   const shown = [], scheduled = [], cancelled = [];
   let hidden = 0;
   const modules = {
-    '@capacitor/core': { Capacitor: { isNativePlatform: () => true } },
+    '@capacitor/core': { Capacitor: { isNativePlatform: () => true, getPlatform: () => platform } },
     '@capacitor/local-notifications': { LocalNotifications: {
       checkPermissions: async () => ({ display: permission }),
       areEnabled: async () => ({ value: true }),
@@ -62,4 +62,14 @@ test('no card or alarm without notification permission', async () => {
   const {api, shown, scheduled} = setup('denied');
   await api.syncTimerNotifications(state, 'ar', '', false);
   assert.equal(shown.length + scheduled.length, 0);
+});
+
+test('iOS only schedules a single completion alert and cancels it on pause', async () => {
+  const {api, shown, scheduled, cancelled} = setup('granted', 'ios');
+  for (const away of [false,true,false]) await api.syncTimerNotifications(state, 'en', 'Algebra', away);
+  assert.equal(shown.length, 0);
+  assert.equal(scheduled.length, 1);
+  assert.equal(scheduled[0].schedule.at.getTime(), state.startTime + 1410000);
+  await api.syncTimerNotifications(null, 'en', '', false);
+  assert.ok(cancelled.some(c => c.id === scheduled[0].id));
 });
