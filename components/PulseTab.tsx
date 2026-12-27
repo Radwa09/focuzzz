@@ -1,5 +1,7 @@
 'use client';
 
+import { InstallGuide } from './InstallGuide';
+
 import React, { useEffect, useState } from 'react';
 import { TXT } from '@/data/i18n';
 import { AVATAR_PRESETS } from '@/data/rooms';
@@ -924,6 +926,7 @@ export function PulseTab({
             v{APP_VERSION} ({BUILD_NUMBER})
           </span>
         </div>
+        <InstallGuide lang={lang} inSettings />
 
         <div className="grid grid-cols-2 gap-2 mt-3">
           <button

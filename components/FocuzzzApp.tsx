@@ -1,5 +1,7 @@
 'use client';
 
+import { InstallGuide } from './InstallGuide';
+
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
@@ -2417,6 +2419,8 @@ export function FocuzzzApp() {
             return true;
           }}
         />
+
+        {!run && auth === 'app' && !recovering && <InstallGuide lang={lang} />}
 
         {/* Undo Delete Toast (5s) */}
         {undoTask && (

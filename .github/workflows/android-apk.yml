@@ -66,7 +66,7 @@ jobs:
 
       - name: Build original store package only with its configured credentials
         id: store
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[mobile web]')
         working-directory: android
         env:
           KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

@@ -712,3 +712,21 @@ button:focus-visible {
   .focus-dashboard .focus-header > div { gap: 4px; }
   .focus-dashboard .focus-header .font-fun { font-size: 13px; }
 }
+
+.install-guide {
+  box-sizing: border-box;
+  width: min(424px, 100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  max-height: calc(100dvh - 28px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  margin: auto;
+  padding: clamp(16px, 4vw, 26px);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: 26px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 16px 60px #0005;
+}
+.install-guide::backdrop { background: #08080bcc; backdrop-filter: blur(8px); }
+.install-guide li > span:last-child { padding-top: 2px; }
+.install-guide li svg { color: var(--a2); }

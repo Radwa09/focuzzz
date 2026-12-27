@@ -164,29 +164,13 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ---
 
-## Deployment & Android APK Pipeline
+## Mobile deployment
 
-### Web & PWA (Vercel)
-- Connected directly to the `main` branch of `Radwa09/focuzzz`.
-- Every push to `main` triggers an automatic Next.js production build and deploys to **https://focuzzz-web.vercel.app**.
-- Mobile browsers can install **Focuzzz** directly via **Add to Home Screen** using `public/manifest.json` and `public/sw.js`.
+Share [the iPhone and iPad install guide](https://focuzzz-web.vercel.app/?install=1). Open the link in Safari, choose Share, Add to Home Screen and Open as Web App. Tap Add. The installed app opens directly in study mode. Guests should start from the installed icon so their local work stays in the same storage context.
 
-### Native Android APK (Capacitor + GitHub Actions)
-- `capacitor.config.json` configures `appId: "app.focuzzz.mobile"` with `server.url: "https://focuzzz-web.vercel.app"`, so every Vercel deployment automatically reflects inside the installed Android app without requiring a manual reinstall.
-- Every push to `main` triggers [`.github/workflows/android-apk.yml`](./.github/workflows/android-apk.yml), which:
-  1. Installs dependencies on Node 22 and sets up JDK 21 + Android SDK.
-  2. Runs `npx cap copy android` and verifies `https://focuzzz-web.vercel.app` is bundled in `android/app/src/main/assets/capacitor.config.json`.
-  3. Compiles `android/app/build/outputs/apk/debug/app-debug.apk` via `./gradlew assembleDebug`.
-  4. Uploads **`Focuzzz.apk`** as the **`Focuzzz-Android-APK`** artifact in the **GitHub Actions** tab (downloadable for 90 days).
+The mobile web app deploys from main at https://focuzzz-web.vercel.app. Run `npm run build` to generate the static files and offline cache list. With Playwright installed, run `node tests/install.cjs` to test sharing and offline startup. Set `TEST_MOBILE_ORIGIN` to the deployed origin for a live check.
 
-To build locally with Android Studio / JDK 21 installed:
-
-```bash
-npx cap sync android
-cd android
-./gradlew assembleDebug
-# Output: android/app/build/outputs/apk/debug/app-debug.apk
-```
+Native apps bundle their assets separately. See [mobile releases](MOBILE_RELEASE.md) for Android signing and Xcode instructions. Use the [mobile web] commit marker for a web rollout without publishing Android store artifacts.
 
 ---
 
