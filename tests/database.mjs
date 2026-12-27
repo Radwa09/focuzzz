@@ -39,6 +39,8 @@ try {
     const room=(await tx.query("select create_study_room('Test Room') as data")).rows[0].data;
     roomId=room.roomId;
   });
+  await assert.rejects(asUser(bob,tx=>tx.query("select mobile_record_focus($1,$2,1500,now(),'Other',null)",[alice,session])),{code:'42501'});
+  await assert.rejects(asUser(bob,tx=>tx.query("select mobile_record_focus($1,$2,1500,now(),'Other',null)",[bob,session])),{code:'42501'});
   await assert.rejects(asUser(bob,tx=>save(tx,bob,{title:'Wrong user'})),{code:'42501'});
   await assert.rejects(asUser(bob,tx=>save(tx,alice,{title:'Account switched'})),{code:'42501'});
   await asUser(bob,async tx=>{

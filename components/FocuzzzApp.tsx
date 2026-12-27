@@ -38,7 +38,8 @@ import {
   persistRoomMessage,
   presenceToRoomMembers,
   publishSyncedCourse,
-  recordStudySession,
+  persistStudySession,
+  localSessionHistory,
   removeFriend,
   resolveInviteRoom,
   respondToFriendRequest,
@@ -79,7 +80,7 @@ import {
 } from '@/lib/focusEngine';
 import { loadStore, saveStore } from '@/lib/storage';
 import { syncFocusBlockerLang, syncFocusBlockerSession } from '@/lib/focusBlocker';
-import { NATIVE_CALLBACK, getSupabaseClient } from '@/lib/supabase';
+import { cachedAccountId, NATIVE_CALLBACK, getSupabaseClient } from '@/lib/supabase';
 import {
   AuthMode,
   ChatMessage,
@@ -127,6 +128,8 @@ export function FocuzzzApp() {
   const [clientReady, setClientReady] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [authReady, setAuthReady] = useState(false);
+  const [cachedId, setCachedId] = useState<string | null>(null);
+  const localOwner = supaUser ?? (cachedId ? { id: cachedId, localOnly: true } : null);
   const [pendingWrites, setPendingWrites] = useState(0);
   const currentUid = useRef<string | null | undefined>(undefined);
   const hydration = useRef(0);
@@ -411,10 +414,11 @@ export function FocuzzzApp() {
     document.documentElement.dir = resolvedLang === 'ar' ? 'rtl' : 'ltr';
     syncFocusBlockerLang(resolvedLang);
 
-    // Paint local data without waiting for token refresh or the network.
-    setTasks(loadStore('guest_tasks', []));
-    setSessions(loadStore('guest_sessions', []));
-    setDailyGoalMin(loadStore<number>('guest_daily_goal', DEFAULT_DAILY_GOAL_MINUTES) || DEFAULT_DAILY_GOAL_MINUTES);
+    const id = cachedAccountId();
+    setCachedId(id);
+    setTasks(loadStore(id ? 'tasks_' + id : 'guest_tasks', []));
+    setSessions(id ? localSessionHistory(id) : loadStore('guest_sessions', []));
+    setDailyGoalMin(loadStore(id ? 'daily_goal_' + id : 'guest_daily_goal', DEFAULT_DAILY_GOAL_MINUTES));
     setCourses(loadCommunityCourses(null));
 
     // Restore persisted privacy/focus settings (Strict Focus Lock defaults to OFF)
@@ -443,7 +447,8 @@ export function FocuzzzApp() {
     setIsOnline(navigator.onLine);
     const goOnline = () => {
       setIsOnline(true);
-      void hydrateUserData(supaUser);
+      if (!supaUser && cachedId) void getSupabaseClient()?.auth.getSession();
+      else void hydrateUserData(supaUser);
     };
     const goOffline = () => setIsOnline(false);
     window.addEventListener('online', goOnline);
@@ -452,14 +457,41 @@ export function FocuzzzApp() {
       window.removeEventListener('online', goOnline);
       window.removeEventListener('offline', goOffline);
     };
-  }, [supaUser]);
+  }, [supaUser, cachedId]);
 
+  const ownerId = localOwner?.id;
   useEffect(() => {
-    const refresh = () => setPendingWrites(supaUser ? pendingCount(supaUser.id) : 0);
+    const refresh = () => setPendingWrites(ownerId ? pendingCount(ownerId) : 0);
     refresh();
     window.addEventListener('focuzzz-sync', refresh);
-    return () => window.removeEventListener('focuzzz-sync', refresh);
-  }, [supaUser?.id]);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener('focuzzz-sync', refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, [ownerId]);
+
+  // Connectivity events often precede usable DNS, internet access or token refresh.
+  useEffect(() => {
+    if (!ownerId || !isOnline || (!pendingWrites && supaUser)) return;
+    let stopped = false;
+    let delay = 4000;
+    let timer: ReturnType<typeof setTimeout>;
+    const retry = async () => {
+      if (stopped || !navigator.onLine) return;
+      try {
+        if (supaUser && currentUid.current === ownerId) await flushPending(supaUser);
+        else await getSupabaseClient()?.auth.getSession();
+      } catch { /* Keep the queue for the next attempt. */ } finally {
+        if (!stopped && (!supaUser || pendingCount(ownerId))) {
+          delay = Math.min(delay * 2, 60000);
+          timer = setTimeout(retry, delay);
+        }
+      }
+    };
+    timer = setTimeout(retry, delay);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [ownerId, isOnline, !!pendingWrites, supaUser]);
 
   // Supabase sends INITIAL_SESSION on subscribe. Avoid a concurrent getSession and duplicate migrations.
   useEffect(() => {
@@ -481,7 +513,7 @@ export function FocuzzzApp() {
       if (currentUid.current !== undefined) return;
       currentUid.current = null;
       setAuthReady(true);
-      void hydrateUserData(null);
+      if (!cachedAccountId()) void hydrateUserData(null);
     }, 1500);
     let deferred: ReturnType<typeof setTimeout>;
     const { data: sub } = sb.auth.onAuthStateChange((event, session) => {
@@ -489,12 +521,20 @@ export function FocuzzzApp() {
       const u = session?.user ?? null;
       const uid = u?.id ?? null;
       if (event === 'PASSWORD_RECOVERY') setRecovering(true);
-      if (currentUid.current === uid) return;
+      if (u && event === 'TOKEN_REFRESHED') setTimeout(() => {
+        if (currentUid.current === uid) void flushPending(u);
+      }, 0);
+      if (!u && event === 'INITIAL_SESSION' && cachedAccountId()) {
+        setAuthReady(true);
+        return;
+      }
+      setCachedId(null);
+      if (currentUid.current === uid && event !== 'SIGNED_OUT') return;
       const previous = currentUid.current;
       currentUid.current = uid;
       setSupaUser(u);
       setAuthReady(true);
-      if (previous && previous !== uid) {
+      if ((previous && previous !== uid) || (timerStateRef.current.ownerId && timerStateRef.current.ownerId !== uid)) {
         resetActiveTimer('up');
         setTab('focus');
         setUserName(''); setPhotoUrl(null); setIsAdmin(false);
@@ -979,7 +1019,7 @@ export function FocuzzzApp() {
   // 5. Hydrate persisted timestamp timer on mount (survives reloads & device sleep)
   useEffect(() => {
     const saved = loadPersistedTimer();
-    if (!saved) return;
+    if (!saved || (saved.ownerId && saved.ownerId !== cachedAccountId())) return;
     timerStateRef.current = saved;
     setMode(saved.mode);
     setActiveTaskId(saved.activeTaskId);
@@ -1051,6 +1091,8 @@ export function FocuzzzApp() {
 
     const now = Date.now();
     commitTimerState({
+      sessionId: reset || !cur.sessionId ? crypto.randomUUID() : cur.sessionId,
+      ownerId: localOwner?.id ?? null,
       mode: nextMode,
       sessionType: nextType,
       run: true,
@@ -1452,7 +1494,7 @@ export function FocuzzzApp() {
         return { ...t, watchedSec: bestWatched, durationSec: bestDur, videoCompleted: bestDone };
       });
       if (changed) {
-        saveStore(supaUser ? `tasks_${supaUser.id}` : 'guest_tasks', nextTasks);
+        saveStore(localOwner ? `tasks_${localOwner.id}` : 'guest_tasks', nextTasks);
       }
       return changed ? nextTasks : prevTasks;
     });
@@ -1518,7 +1560,7 @@ export function FocuzzzApp() {
       const updatedTask = { ...activeTask, done: true };
       const nextTasks = tasks.map((t) => (t.id === activeTask.id ? updatedTask : t));
       setTasks(nextTasks);
-      void saveTaskItem(supaUser, updatedTask, nextTasks);
+      void saveTaskItem(localOwner, updatedTask, nextTasks);
     }
 
     // Never inflate focus: sessions under 60s are not logged (task is still marked done above if applicable)
@@ -1531,7 +1573,7 @@ export function FocuzzzApp() {
     }
 
     const record: FocusSessionRecord = {
-      id: crypto.randomUUID(),
+      id: cur.sessionId || crypto.randomUUID(),
       title,
       durationSeconds,
       durationMin: loggedMin,
@@ -1540,8 +1582,13 @@ export function FocuzzzApp() {
       skill: activeTask?.skill || skillLabel || undefined,
       completedAt: new Date(automatic && finishedAt.current ? finishedAt.current : Date.now()).toISOString(),
     };
-    void recordStudySession(supaUser, record);
-    const updatedSessions = [record, ...sessions];
+    const saved = persistStudySession(localOwner, record);
+    if (!saved) {
+      finishingRef.current = false;
+      showToast(lang === 'ar' ? 'التخزين ممتلئ. وفر مساحة وحاول حفظ الجلسة تاني.' : 'Storage full. Free space and finish again.');
+      return;
+    }
+    const updatedSessions = saved.sessions;
     setSessions(updatedSessions);
     if (isBreak) {
       resetActiveTimer(cur.mode);
@@ -1587,7 +1634,7 @@ export function FocuzzzApp() {
     }
     const next = tasksRef.current.filter(t => t.id !== id);
     setTasks(next);
-    void deleteTaskItem(supaUser, id, next);
+    void deleteTaskItem(localOwner, id, next);
     const timer = setTimeout(() => {
       pendingDeletesRef.current.delete(id);
       setUndoTask(cur => cur?.id === id ? null : cur);
@@ -1603,14 +1650,14 @@ export function FocuzzzApp() {
     pendingDeletesRef.current.delete(undoTask.id);
     const next = [undoTask, ...tasksRef.current.filter(t => t.id !== undoTask.id)];
     setTasks(next);
-    void saveTaskItem(supaUser, undoTask, next);
+    void saveTaskItem(localOwner, undoTask, next);
     setUndoTask(null);
   };
 
   const handleChangeDailyGoal = (min: number) => {
     const clamped = Math.max(5, Math.min(480, Math.round(min)));
     setDailyGoalMin(clamped);
-    void updateUserDailyGoal(supaUser, clamped).then(() => {
+    void updateUserDailyGoal(localOwner, clamped).then(() => {
       if (!supaUser || !pendingCount(supaUser.id)) showToast(L.goalSavedToast);
     });
   };
@@ -1846,7 +1893,8 @@ export function FocuzzzApp() {
                       const onlineNow = typeof navigator !== 'undefined' ? navigator.onLine : true;
                       setIsOnline(onlineNow);
                       if (onlineNow) {
-                        hydrateUserData(supaUser);
+                        if (supaUser || !cachedId) void hydrateUserData(supaUser);
+                    else void getSupabaseClient()?.auth.getSession();
                         showToast(lang === 'ar' ? 'تمت استعادة الاتصال ✦' : 'Back online — syncing ✦');
                       } else {
                         showToast(lang === 'ar' ? 'لا يزال الجهاز غير متصل بالإنترنت' : 'Still offline — local focus stays active');
@@ -1858,12 +1906,12 @@ export function FocuzzzApp() {
                   </button>
                 </div>
               )}
-              {isOnline && pendingWrites > 0 && (
+              {pendingWrites > 0 && (
                 <div className="card-panel flex items-center justify-between gap-3 rounded-2xl mb-3 px-3 text-xs" role="status">
                   <span>{lang === 'ar' ? `في انتظار المزامنة (${pendingWrites})` : `${pendingWrites} pending changes`}</span>
                   <button className="min-h-11 bg-transparent font-bold" style={{color: 'var(--a2)'}}
-                    onClick={() => supaUser && void flushPending(supaUser)}>
-                    {lang === 'ar' ? 'مزامنة' : 'Sync now'}
+                    disabled={!isOnline} onClick={() => supaUser ? void flushPending(supaUser) : void getSupabaseClient()?.auth.getSession()}>
+                    {!isOnline ? (lang === 'ar' ? 'محفوظ على الجهاز' : 'Saved locally') : (lang === 'ar' ? 'مزامنة' : 'Sync now')}
                   </button>
                 </div>
               )}
@@ -1981,7 +2029,7 @@ export function FocuzzzApp() {
                     const updated = { ...target, done: !target.done };
                     const next = tasks.map((t) => (t.id === id ? updated : t));
                     setTasks(next);
-                    saveTaskItem(supaUser, updated, next);
+                    saveTaskItem(localOwner, updated, next);
                     if (!target.done) {
                       showBanner({
                         type: 'task',
@@ -1994,7 +2042,7 @@ export function FocuzzzApp() {
                     const exists = tasks.some((t) => t.id === item.id);
                     const next = exists ? tasks.map((t) => (t.id === item.id ? item : t)) : [item, ...tasks];
                     setTasks(next);
-                    saveTaskItem(supaUser, item, next);
+                    saveTaskItem(localOwner, item, next);
                   }}
                   onStartTask={handleStartTask}
                   onWatchLesson={handleOpenMiniPlayer}
@@ -2125,7 +2173,7 @@ export function FocuzzzApp() {
                     };
                     const next = [newTask, ...tasks];
                     setTasks(next);
-                    saveTaskItem(supaUser, newTask, next);
+                    saveTaskItem(localOwner, newTask, next);
                     showToast(L.taskLinkedToast.replace('{t}', c.title));
                   }}
                   onAddLessonToTasks={(ls: YouTubeLesson) => {
@@ -2143,7 +2191,7 @@ export function FocuzzzApp() {
                     };
                     const next = [newTask, ...tasks];
                     setTasks(next);
-                    saveTaskItem(supaUser, newTask, next);
+                    saveTaskItem(localOwner, newTask, next);
                     showToast(L.taskLinkedToast.replace('{t}', ls.title[lang]));
                   }}
                   onWatchLesson={handleOpenMiniPlayer}

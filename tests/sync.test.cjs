@@ -39,6 +39,7 @@ beforeEach(() => {
   transport = async (url, opts) => {
     if (opts.method === 'GET') return json([]);
     writes.push({ url, body: opts.body && JSON.parse(opts.body), method: opts.method });
+    if (String(url).includes('mobile_record_focus')) return json(JSON.parse(opts.body).p_id);
     return json({ id: task.id });
   };
 });
@@ -161,4 +162,25 @@ test('a newer chat page is requested in descending order and rendered chronologi
     return json([{ id: 'second', body: '2' }, { id: 'first', body: '1' }]);
   };
   assert.deepEqual((await api.loadRoomMessages180d('class')).map(m => m.text), ['1','2']);
+});
+
+test('restart keeps a queued session, wrong acknowledgement does not clear it', async()=>{
+  const record={id:crypto.randomUUID(),durationSeconds:600,durationMin:10,completedAt:new Date().toISOString(),title:'Offline'};
+  const saved=api.persistStudySession({id:user.id,localOnly:true},record);
+  assert.ok(saved);
+  const restarted=compile('focuzzzBackend');
+  const ok=transport;
+  transport=async()=>json(crypto.randomUUID());
+  await restarted.flushPending(user);
+  assert.equal(restarted.pendingCount(user.id),1);
+  await restarted.flushPending({id:crypto.randomUUID()});
+  assert.equal(restarted.pendingCount(user.id),1);
+  transport=ok;
+  await Promise.all([restarted.flushPending(user),restarted.flushPending(user)]);
+  assert.equal(writes.filter(w=>w.body?.p_id===record.id).length,1);
+  assert.equal(restarted.pendingCount(user.id),0);
+});
+test('full device storage never reports a focus session as saved',()=>{
+  window.localStorage.setItem=()=>{throw new Error('quota')};
+  assert.equal(api.persistStudySession(user,{id:crypto.randomUUID(),durationSeconds:120}),null);
 });

@@ -537,7 +537,7 @@ export async function updateUserAvatar(
   return { error: authError?.message || null };
 }
 
-export async function updateUserDailyGoal(user: User | null, minutes: number): Promise<void> {
+export async function updateUserDailyGoal(user: LocalOwner | null, minutes: number): Promise<void> {
   const clamped = Math.max(5, Math.min(480, Math.round(minutes)));
   saveStore(user ? `daily_goal_${user.id}` : 'guest_daily_goal', clamped);
   if (!user) return;
@@ -650,7 +650,7 @@ export function computeFocusStats(
 
 export async function loadStudySessions(user: User | null): Promise<FocusSessionRecord[]> {
   if (!user) return loadStore<FocusSessionRecord[]>('guest_sessions', []);
-  const local = loadStore<FocusSessionRecord[]>(`sessions_${user.id}`, []);
+  const local = localSessionHistory(user.id);
   const sb = getSupabaseClient();
   if (!sb) return local;
   try {
@@ -711,17 +711,36 @@ export async function loadStudySessions(user: User | null): Promise<FocusSession
   }
 }
 
+export function localSessionHistory(uid: string) {
+  const sessions = loadStore<FocusSessionRecord[]>(`sessions_${uid}`, []);
+  const known = new Set(sessions.map(s => s.id));
+  const pending = queue(uid).flatMap(w => w.kind === 'session' && !known.has(w.id) ? [w.record] : []);
+  return [...pending, ...sessions];
+}
+
 const isUuid = (value?: string) => !!value && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
 const sessionSignature = (s: FocusSessionRecord) => Date.parse(s.completedAt) + '|' + s.durationSeconds;
 
-export async function recordStudySession(user: User | null, record: FocusSessionRecord) {
+// A cached id selects local data only. Cloud writes require a restored account.
+type LocalOwner = { id: string; localOnly?: boolean };
+
+export function persistStudySession(user: LocalOwner | null, record: FocusSessionRecord) {
   const key = user ? `sessions_${user.id}` : 'guest_sessions';
   const normalized = { ...record, id: isUuid(record.id) ? record.id : crypto.randomUUID() };
   const sessions = [normalized, ...loadStore<FocusSessionRecord[]>(key, []).filter(s => s.id !== normalized.id)];
-  saveStore(key, sessions);
-  if (!user) return { sessions, dbError: null };
-  const dbError = await enqueue(user, { kind: 'session', id: normalized.id, record: normalized });
-  return { sessions: loadStore(key, sessions), dbError };
+  if (user && normalized.sessionType !== 'break') {
+    // Persist the retry record before clearing the timer, even if the app is killed now.
+    if (!stage(user.id, { kind: 'session', id: normalized.id, record: normalized })) return null;
+    saveStore(key, sessions);
+    return { sessions, sync: user.localOnly ? Promise.resolve('Offline') : flushPending(user) };
+  }
+  return saveStore(key, sessions) ? { sessions, sync: Promise.resolve(null) } : null;
+}
+
+export async function recordStudySession(user: LocalOwner | null, record: FocusSessionRecord) {
+  const saved = persistStudySession(user, record);
+  if (!saved) throw new Error('Session could not be saved on this device');
+  return { sessions: saved.sessions, dbError: await saved.sync };
 }
 
 /** Migrates local Guest focus sessions/streak & daily goal into the newly signed-in user's Supabase account */
@@ -737,19 +756,20 @@ export async function migrateGuestSessionsToUser(
   }
   if (guestSessions.length === 0) return { sessions: existingUserSessions, migratedCount: 0 };
 
-  const existingKeys = new Set(existingUserSessions.map(sessionSignature));
+  const existingKeys = new Set(existingUserSessions.map(s => isUuid(s.id) ? s.id : sessionSignature(s)));
   const toMigrate = guestSessions.filter(
-    (gs) => !isBreakSession(gs) && gs.durationSeconds >= 60 && !existingKeys.has(sessionSignature(gs))
+    (gs) => !isBreakSession(gs) && gs.durationSeconds >= 60 && !existingKeys.has(isUuid(gs.id) ? gs.id : sessionSignature(gs))
   );
 
   let merged = [...existingUserSessions];
+  const remaining: FocusSessionRecord[] = [];
   for (const gs of toMigrate) {
-    void recordStudySession(user, { ...gs, sessionType: 'focus' });
+    if (!persistStudySession(user, { ...gs, sessionType: 'focus' })) remaining.push(gs);
     merged = loadStore(`sessions_${user.id}`, merged);
   }
 
-  saveStore('guest_sessions', []);
-  return { sessions: merged, migratedCount: toMigrate.length };
+  saveStore('guest_sessions', remaining);
+  return { sessions: merged, migratedCount: toMigrate.length - remaining.length };
 }
 
 /** 4. Strict Per-User `tasks` Table Sync + Guest-to-Auth Migration */
@@ -774,21 +794,26 @@ const revisions = new Map<string, number>();
 
 function storeQueue(uid: string, items: Pending[]) {
   revisions.set(uid, (revisions.get(uid) || 0) + 1);
-  saveStore(queueKey(uid), items);
+  if (!saveStore(queueKey(uid), items)) return false;
   window.dispatchEvent(new Event('focuzzz-sync'));
+  return true;
 }
 
 export function pendingCount(uid: string) {
   return queue(uid).length;
 }
 
-function enqueue(user: User, write: Write) {
-  const rest = queue(user.id).filter(w => w.kind !== write.kind || w.id !== write.id);
-  storeQueue(user.id, [...rest, { ...write, version: crypto.randomUUID() }]);
-  return flushPending(user);
+function stage(uid: string, write: Write) {
+  const rest = queue(uid).filter(w => w.kind !== write.kind || w.id !== write.id);
+  return storeQueue(uid, [...rest, { ...write, version: crypto.randomUUID() }]);
 }
 
-async function push(user: User, item: Pending) {
+function enqueue(user: LocalOwner, write: Write) {
+  if (!stage(user.id, write)) return Promise.resolve('Storage unavailable');
+  return user.localOnly ? Promise.resolve('Offline') : flushPending(user);
+}
+
+async function push(user: LocalOwner, item: Pending) {
   const sb = getSupabaseClient();
   if (!sb) return 'Offline';
   if (item.kind === 'task') {
@@ -800,12 +825,12 @@ async function push(user: User, item: Pending) {
   if (item.kind === 'session') {
     const record = item.record;
     if (record.sessionType === 'break') return null;
-    const { error } = await sb.rpc('mobile_record_focus', {
+    const { data, error } = await sb.rpc('mobile_record_focus', {
       p_user: user.id, p_id: record.id, p_seconds: record.durationSeconds,
       p_ended_at: record.completedAt, p_title: record.title,
       p_task_id: isUuid(record.taskId) ? record.taskId : null,
     });
-    return error?.message || null;
+    return error?.message || (data === item.id ? null : 'Session acknowledgement missing');
   }
   if (item.kind === 'goal') {
     const { error } = await sb.rpc('update_daily_goal', { p_goal_seconds: Math.min(item.minutes, 480) * 60 });
@@ -819,7 +844,8 @@ async function push(user: User, item: Pending) {
 }
 
 // Serialize writes per account. A late response must never acknowledge a newer edit.
-export function flushPending(user: User): Promise<string | null> {
+export function flushPending(user: LocalOwner): Promise<string | null> {
+  if (user.localOnly) return Promise.resolve("Offline");
   const uid = user.id;
   const active = running.get(uid);
   if (active) return active;
@@ -838,7 +864,7 @@ export function flushPending(user: User): Promise<string | null> {
         continue;
       }
       if (item.kind === 'session' && item.record.sessionType !== 'break') focusChanged = true;
-      storeQueue(uid, queue(uid).filter(w => w.version !== item.version));
+      if (!storeQueue(uid, queue(uid).filter(w => w.version !== item.version))) return "Storage unavailable";
     }
     if (focusChanged) {
       const stats = computeFocusStats(loadStore(`sessions_${uid}`, []));
@@ -913,7 +939,7 @@ export async function loadTasks(user: User | null): Promise<TaskItem[]> {
 }
 
 export async function saveTaskItem(
-  user: User | null,
+  user: LocalOwner | null,
   task: TaskItem,
   allNext: TaskItem[]
 ): Promise<{ error: string | null }> {
@@ -936,7 +962,7 @@ export async function saveTaskItem(
 }
 
 export async function deleteTaskItem(
-  user: User | null,
+  user: LocalOwner | null,
   taskId: string,
   allNext: TaskItem[]
 ): Promise<{ error: string | null }> {

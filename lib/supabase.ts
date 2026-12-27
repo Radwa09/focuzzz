@@ -11,8 +11,8 @@ export const SUPABASE_KEY =
   // still reach the backend; row-level security is what protects the data.
   'sb_publishable_siWMqJZvScgjYzHNybKptQ_wxYAxr8B';
 
-export const APP_VERSION = '1.1.3';
-export const BUILD_NUMBER = 5;
+export const APP_VERSION = '1.1.4';
+export const BUILD_NUMBER = 6;
 export const SUPPORT_EMAIL = 'a7medmo2511@gmail.com';
 
 export const FOCUZZZ_WEB_ORIGIN =
@@ -47,6 +47,15 @@ export function authRedirect() {
 
 export const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_KEY);
 
+// This id only selects local data. It cannot authorize a cloud operation.
+const authKey = 'sb-' + new URL(SUPABASE_URL).hostname.split('.')[0] + '-auth-token';
+export function cachedAccountId(): string | null {
+  try {
+    const id = JSON.parse(localStorage.getItem(authKey) || 'null')?.user?.id;
+    return typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id) ? id : null;
+  } catch { return null; }
+}
+
 let client: SupabaseClient | null = null;
 
 export function getSupabaseClient(): SupabaseClient | null {
@@ -55,6 +64,7 @@ export function getSupabaseClient(): SupabaseClient | null {
     client = createClient(SUPABASE_URL, SUPABASE_KEY, {
       global: { fetch: fetchWithDeadline },
       auth: {
+        storageKey: authKey,
         persistSession: true,
         autoRefreshToken: true,
         flowType: 'pkce',

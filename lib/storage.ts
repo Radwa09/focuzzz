@@ -10,11 +10,12 @@ export function loadStore<T>(key: string, fallback: T): T {
   }
 }
 
-export function saveStore<T>(key: string, value: T): void {
-  if (typeof window === 'undefined') return;
+export function saveStore<T>(key: string, value: T): boolean {
+  if (typeof window === 'undefined') return false;
   try {
     window.localStorage.setItem(PREFIX + key, JSON.stringify(value));
+    return true;
   } catch {
-    // Ignore storage quota errors in private browsing
+    return false;
   }
 }

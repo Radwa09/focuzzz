@@ -89,6 +89,8 @@ export async function getNotificationPermissionStatus(): Promise<NotifPermState>
 }
 
 export interface PersistedTimerState {
+  sessionId?: string;
+  ownerId?: string | null;
   mode: TimerMode;
   sessionType?: 'focus' | 'break';
   run: boolean;
@@ -217,6 +219,8 @@ export function loadPersistedTimer(): PersistedTimerState | null {
     const parsed = JSON.parse(raw) as Partial<PersistedTimerState>;
     if (parsed.mode !== 'up' && typeof parsed.mode !== 'number') return null;
     return {
+      sessionId: parsed.sessionId,
+      ownerId: parsed.ownerId,
       mode: parsed.mode,
       sessionType: parsed.sessionType === 'break' ? 'break' : 'focus',
       run: Boolean(parsed.run),
